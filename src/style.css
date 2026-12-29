@@ -34,6 +34,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .tag { font-size: 19px; max-width: 17em; text-shadow: 0 1px 6px #0e2a31; }
 .stack { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
 .stack .btn { min-width: 208px; } .stack .btn:nth-child(2) { margin-left: 10px; } .stack .btn:nth-child(3) { margin-left: 20px; }
+.ver { font-size: 14px; opacity: .75; padding: 0 8px; }
 .corner { position: absolute; right: var(--r); bottom: var(--b); display: flex; gap: 6px; align-items: center; }
 .best { position: absolute; right: var(--r); top: var(--t); text-align: right; font-weight: 700; color: var(--ink); background: var(--bone); padding: 3px 18px 4px; clip-path: var(--plank); }
 .note { font-size: 16px; background: var(--ink); padding: 5px 20px 6px; clip-path: var(--plank); max-width: 30em; }

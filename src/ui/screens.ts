@@ -16,7 +16,7 @@ export const SCREENS_HTML = `
   <div class="stack"><button class="btn main" id="b-solo">Run solo</button><button class="btn" id="b-create">Create room</button><button class="btn" id="b-join">Join room</button></div>
   <p class="note bad" id="t-err" role="alert" hidden></p>
   <div class="best" id="t-best" hidden></div>
-  <div class="corner"><button class="btn quiet" id="b-update" hidden>Update ready. Reload</button><button class="btn quiet" data-sound>Settings</button></div>
+  <div class="corner"><span class="ver">v ${__VERSION__}</span><button class="btn quiet" id="b-update" hidden>Update ready. Reload</button><button class="btn quiet" data-sound>Settings</button></div>
 </section>
 <section id="wait" class="screen sheet" hidden><div class="plate"><h2 id="w-text">Opening a room</h2><div class="row"><button class="btn alt" data-leave>Cancel</button></div></div></section>
 <section id="join" class="screen sheet" hidden><form class="plate" id="j-form"><h2>Join room</h2><label for="codein">Type the five-character code your partner sees.</label>
@@ -25,7 +25,7 @@ export const SCREENS_HTML = `
   <div class="row apart"><div class="code" id="l-code" aria-label="Room code"></div><button class="btn alt" id="b-share">Share link</button></div>
   <div class="seats"><div class="seat" id="s-driver"><b>Driver</b><small></small><i></i></div><div class="seat" id="s-gunner"><b>Gunner</b><small></small><i></i></div></div>
   <div class="row"><button class="btn main" id="b-ready">Ready</button><button class="btn alt" id="b-swap">Swap seats</button><button class="btn alt" data-sound>Settings</button><button class="btn alt" data-leave>Leave</button></div><p id="l-note" aria-live="polite"></p></div></section>
-<section id="paused" class="screen sheet" hidden><div class="plate"><h2>Paused</h2><p id="p-note"></p><div class="row"><button class="btn main" id="b-resume">Resume</button><button class="btn alt" data-sound>Settings</button><button class="btn alt" data-leave>Leave run</button></div></div></section>
+<section id="paused" class="screen sheet" hidden><div class="plate"><h2>Paused</h2><p id="p-note"></p><span class="ver">v ${__VERSION__}</span><div class="row"><button class="btn main" id="b-resume">Resume</button><button class="btn alt" data-sound>Settings</button><button class="btn alt" data-leave>Leave run</button></div></div></section>
 <section id="over" class="screen" hidden><h2>Stripped for parts</h2><div class="final" id="o-score">0</div><div class="facts"><span id="o-dist"></span><span id="o-best"></span></div><div class="stack"><button class="btn main" id="b-retry">Run again</button><button class="btn" id="b-swapover">Swap seats and run</button><button class="btn" data-leave>Leave</button></div></section>
 <section id="sound" class="screen sheet" hidden role="dialog" aria-label="Settings"><div class="plate">
   <div class="row apart"><h2>Settings</h2><div class="row"><button class="btn alt" id="b-mute" aria-pressed="false">Mute</button><button class="btn main" id="b-done">Done</button></div></div>
