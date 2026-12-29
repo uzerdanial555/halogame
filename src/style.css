@@ -71,7 +71,7 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 34px; border: 0; bord
 /* ---------- in play ---------- */
 #pad { position: absolute; inset: 0; touch-action: none; }
 #hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 4px #0e2a31cc; }
-#hud::before { content: ''; position: absolute; inset: 0 0 auto; height: 96px; background: linear-gradient(#0e2a3194, #0e2a3100); }
+#hud::before { content: ''; position: absolute; inset: 0 0 auto; height: 96px; background: linear-gradient(#0e2a3166, #0e2a3100); }
 #hud > * { position: absolute; }
 #hull { left: var(--l); top: var(--t); display: flex; }
 #hull i { width: 44px; height: 22px; margin-left: -7px; background: var(--bone); clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); transition: transform .3s, background .2s; filter: none; }

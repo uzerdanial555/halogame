@@ -146,7 +146,7 @@ export function lantern() {
   return k.bake();
 }
 
-function cone(r: number, h: number) { return new THREE.ConeGeometry(r, h, 5); }
+function cone(r: number, h: number) { return new THREE.ConeGeometry(r, h, 10); }
 
 // ---------------------------------------------------------------- wreckage
 export function bitPlate() { const k = new Kit(61); k.box(0.8, 0.1, 0.6, IRON2, { r: [0, 0, 0.1] }); k.box(0.4, 0.13, 0.62, RUST, { p: [0.2, 0.01, 0] }); return k.bake(); }
@@ -173,7 +173,7 @@ export function obsLow() {
     for (let i = 0; i < 6; i++) k.box(0.62, 0.62, 0.62, i % 2 ? BONE : RUST, { p: [-1.55 + i * 0.62, 0.42, 0], r: [k.rand(-0.06, 0.06), 0, 0] });
     for (let i = 0; i < 6; i++) k.box(0.6, 0.08, 0.66, i % 2 ? 0xfff6e2 : 0xf07a3c, { p: [-1.55 + i * 0.62, 0.76, 0], glow: 0.35 });
   });
-  for (const s of [-1, 1]) { k.box(0.28, 1.0, 0.8, 0x4a3b3c, { p: [s * 1.75, 0.4, 0], r: [0, 0, s * 0.18] }); k.ring(0.24, 0.07, 4, 8, 0x6f6a70, { p: [s * 1.2, 0.2, 0.42], r: [0.4, 0, 0] }); }
+  for (const s of [-1, 1]) { k.box(0.28, 1.0, 0.8, 0x4a3b3c, { p: [s * 1.75, 0.4, 0], r: [0, 0, s * 0.18] }); k.bar([s * 1.05, 0.7, 0.36], [s * 1.5, 0.02, 0.7], 0.05, 0.05, 0x6f6a70, 5); }
   return k.bake();
 }
 export function obsTall() {

@@ -17,14 +17,13 @@ export interface PropDef {
 
 // ------------------------------------------------------------ salt: a graveyard of keels
 function rib() {
-  const k = new Kit(101), wood = [0xb79c86, 0xa58a78, 0xc7ad94];
-  let p: V3 = [1.5, -1.5, 0];
+  const k = new Kit(101), path: V3[] = [[1.5, -1.5, 0]];
   for (let i = 1; i <= 7; i++) {
     const a = i / 7, n: V3 = [1.5 + Math.sin(a * 2.7) * 3.4 - a * a * 9.5, -1.5 + a * 17, 0];
-    k.bar(p, n, 0.85 - a * 0.5, 0.85 - (a + 0.14) * 0.5, wood[i % 3]!, 6);
     if (i % 2) k.box(0.5, 0.28, 2.6, 0x7b6258, { p: n, r: [0, 0, a] });
-    p = n;
+    path.push(n);
   }
+  k.tube(path, (t) => 0.86 - t * 0.56, 0xb99f89);
   k.sheet([[1.9, 5.5, 0.1], [2.2, 8.6, 0.1], [2.6, 7.2, 1.5], [2.3, 5.2, 1.2]], BONE);
   k.bar([1.5, 9, 0], [2.2, 3.5, 0.7], 0.05, 0.05, 0x6b5650, 4); k.box(0.5, 0.7, 0.4, 0x5b7c86, { p: [2.2, 3.2, 0.7] });
   return k.bake();
@@ -64,16 +63,17 @@ function buoy() {
 function cap(seed: number, h: number, r: number, top: number, spot: number) {
   const k = new Kit(seed);
   k.hingeAt(HINGE.sway, [0, 0, 0], 0, 0.09 / h);
-  let p: V3 = [0, -1, 0];
+  const path: V3[] = [[0, -1, 0]];
   for (let i = 1; i <= 4; i++) {
     const a = i / 4, n: V3 = [Math.sin(a * 2.2) * h * 0.09, -1 + a * (h + 1), Math.sin(a * 1.4) * h * 0.04];
-    k.bar(p, n, r * (0.24 - (a - 0.25) * 0.1), r * (0.24 - a * 0.1), i % 2 ? 0xe8d2b0 : 0xd6b893, 7); p = n;
+    path.push(n);
   }
-  k.group({ p, r: [0.12, 0, -0.14] }, () => {
+  k.tube(path, (t) => r * (0.27 - t * 0.14 + (1 - t) ** 4 * 0.1), 0xe6cfae, 11);
+  k.group({ p: path[4]!, r: [0.12, 0, -0.14] }, () => {
     k.lathe([[r * 0.93, -r * 0.2], [r, -r * 0.12], [r * 0.82, r * 0.14], [r * 0.45, r * 0.36], [0.02, r * 0.42]], 11, top);
     k.lathe([[0.02, -r * 0.06], [r * 0.5, -r * 0.02], [r * 0.93, -r * 0.2]], 11, 0xffd9a0, { glow: 0.3 });
-    for (let i = 0; i < 9; i++) { const a = i * 2.4, q = r * (0.2 + 0.07 * i); k.cyl(r * 0.06, r * 0.09, r * 0.08, 6, spot, { p: [Math.cos(a) * q, r * (0.42 - 0.5 * (q / r) * (q / r) + 0.02), Math.sin(a) * q], glow: 0.75 }); }
-    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; k.bar([Math.cos(a) * r * 0.8, -r * 0.1, Math.sin(a) * r * 0.8], [Math.cos(a) * r * 0.8, -r * (0.45 + 0.1 * (i % 3)), Math.sin(a) * r * 0.8], 0.05, 0.02, 0xffe2a8, 4, { glow: 0.5 }); }
+    for (let i = 0; i < 7; i++) { const a = i * 2.4, q = r * (0.2 + 0.085 * i); k.cyl(r * 0.06, r * 0.09, r * 0.08, 6, spot, { p: [Math.cos(a) * q, r * (0.42 - 0.5 * (q / r) * (q / r) + 0.02), Math.sin(a) * q], glow: 0.75 }); }
+    for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283; k.bar([Math.cos(a) * r * 0.8, -r * 0.1, Math.sin(a) * r * 0.8], [Math.cos(a) * r * 0.8, -r * (0.45 + 0.1 * (i % 3)), Math.sin(a) * r * 0.8], 0.05, 0.02, 0xffe2a8, 4, { glow: 0.5 }); }
   });
   return k.bake();
 }
@@ -89,7 +89,7 @@ function canyonWall() {
 }
 function puffs() {
   const k = new Kit(113);
-  for (let i = 0; i < 6; i++) { const r = k.rand(0.35, 1.0), a = i * 1.9; k.hingeAt(HINGE.piston, [0, 0, 0], i, 0.03); k.ball(r, 8, 6, i % 2 ? 0x3fb8a4 : 0xffcf8a, { p: [Math.cos(a) * i * 0.42, r * 0.7, Math.sin(a) * i * 0.42], glow: i % 2 ? 0.55 : 0.3 }); }
+  for (let i = 0; i < 5; i++) { const r = k.rand(0.35, 1.0), a = i * 1.9; k.hingeAt(HINGE.piston, [0, 0, 0], i, 0.03); k.ball(r, 6, 5, i % 2 ? 0x3fb8a4 : 0xffcf8a, { p: [Math.cos(a) * i * 0.42, r * 0.7, Math.sin(a) * i * 0.42], glow: i % 2 ? 0.55 : 0.3 }); }
   return k.bake();
 }
 
@@ -98,7 +98,7 @@ function shards() {
   const k = new Kit(120), c = [0x2f7fa8, 0x4fb4cf, 0x1f5688, 0x8fe6f0], h = 12;
   for (let i = 0; i < 9; i++) {
     const a = k.rand(0, 6.28), q = k.rand(0, h * 0.26), l = h * k.rand(0.45, 1) * (1 - q / h), w = l * k.rand(0.09, 0.15);
-    k.gem(1, c[i % 4]!, { p: [Math.cos(a) * q, l * 0.36, Math.sin(a) * q], s: [w, l * 0.62, w * 0.8], r: [Math.sin(a) * k.rand(0.1, 0.6), k.rand(0, 3), -Math.cos(a) * k.rand(0.1, 0.6)], glow: i % 4 === 3 ? 0.7 : 0.2, jitter: 0.3 });
+    k.gem(1, c[i % 4]!, { p: [Math.cos(a) * q, l * 0.36, Math.sin(a) * q], s: [w, l * 0.62, w * 0.8], r: [Math.sin(a) * k.rand(0.1, 0.6), k.rand(0, 3), -Math.cos(a) * k.rand(0.1, 0.6)], glow: i % 4 === 3 ? 0.7 : 0.2, jitter: 0.16, hard: true });
   }
   return k.bake();
 }
@@ -107,7 +107,7 @@ function wave() {
   // a breaker caught mid-curl
   for (let i = 0; i < 9; i++) {
     const t = i / 8, a = 2.9 - t * 3.6, r = 8.5 - t * 3.8;
-    k.gem(1, c[i % 4]!, { p: [Math.cos(a) * r * 0.8 + 2, Math.sin(a) * r + 1.5, Math.sin(i * 1.7) * 1.2], s: [1.0, 3.0, 3.2 - t * 1.8], r: [0, 0, a - 0.25], glow: i % 4 === 3 ? 0.65 : 0.2, jitter: 0.3 });
+    k.gem(1, c[i % 4]!, { p: [Math.cos(a) * r * 0.8 + 2, Math.sin(a) * r + 1.5, Math.sin(i * 1.7) * 1.2], s: [1.0, 3.0, 3.2 - t * 1.8], r: [0, 0, a - 0.25], glow: i % 4 === 3 ? 0.65 : 0.2, jitter: 0.16, hard: true });
   }
   return k.bake();
 }
@@ -115,7 +115,7 @@ function columns() {
   const k = new Kit(123);
   for (let i = 0; i < 9; i++) {
     const h = 2 + (i * 5 % 9) * 0.8, x = (i % 3) * 1.55 + (Math.floor(i / 3) % 2) * 0.75 - 1.6, z = Math.floor(i / 3) * 1.35 - 1.3;
-    k.cyl(0.86, 0.9, h + 1, 6, i % 2 ? 0x24375a : 0x1b2a48, { p: [x, h / 2 - 0.5, z] }); k.cyl(0.8, 0.8, 0.05, 6, 0x6fd8ea, { p: [x, h + 0.03, z], glow: i % 3 ? 0.15 : 0.7 });
+    k.cyl(0.86, 0.9, h + 1, 6, i % 2 ? 0x24375a : 0x1b2a48, { p: [x, h / 2 - 0.5, z], hard: true }); k.cyl(0.8, 0.8, 0.05, 6, 0x6fd8ea, { p: [x, h + 0.03, z], glow: i % 3 ? 0.15 : 0.7, hard: true });
   }
   return k.bake();
 }
@@ -159,7 +159,7 @@ function tank() {
   for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; k.bar([Math.cos(a) * 1.9, -1, Math.sin(a) * 1.9], [Math.cos(a) * 1.5, 4.6, Math.sin(a) * 1.5], 0.15, 0.15, 0x4a3a2c, 5); }
   k.cyl(2.0, 2.0, 3.2, 10, 0x9c6a34, { p: [0, 6, 0] }); k.cyl(0.2, 2.2, 1.2, 10, 0x6a4628, { p: [0, 8.1, 0] });
   for (let i = 0; i < 3; i++) k.ring(2.03, 0.08, 4, 12, 0x4a3a2c, { p: [0, 4.9 + i * 1.1, 0], r: [Math.PI / 2, 0, 0] });
-  k.bar([1.7, 4.8, 0], [3.4, 0, 0.6], 0.2, 0.2, 0x6a5238, 6); k.box(1.0, 1.0, 0.1, 0xe6d9a0, { p: [0, 6.1, 2.02] });
+  k.bar([1.7, 4.8, 0], [3.4, 0, 0.6], 0.2, 0.2, 0x6a5238, 6); k.box(1.0, 1.0, 0.1, 0xe6d9a0, { p: [0, 6.4, 2.16] });
   return k.bake();
 }
 function pole() {
@@ -179,9 +179,9 @@ export const PROPS: Record<WorldId, readonly PropDef[]> = {
   ],
   fungal: [
     { geo: () => cap(110, 12, 5.2, 0xe07a34, 0xffe6a8), every: 17, x: [12, 24], s: [0.7, 1.35], chance: 0.9, far: 4 },
-    { geo: () => cap(111, 6, 2.6, 0x2f9a8c, 0xd8ffe0), every: 10, x: [9.5, 20], s: [0.45, 1.2], chance: 0.8 },
+    { geo: () => cap(111, 6, 2.6, 0x2f9a8c, 0xd8ffe0), every: 12, x: [9.5, 20], s: [0.45, 1.2], chance: 0.8 },
     { geo: canyonWall, every: 17, x: [27, 34], s: [0.9, 1.4], chance: 0.95, face: true },
-    { geo: puffs, every: 11, x: [8.8, 15], s: [0.5, 1.2], chance: 0.8 },
+    { geo: puffs, every: 13, x: [8.8, 15], s: [0.5, 1.2], chance: 0.8 },
   ],
   glass: [
     { geo: shards, every: 19, x: [13, 40], s: [0.6, 1.6], chance: 0.9, far: 4.5 },

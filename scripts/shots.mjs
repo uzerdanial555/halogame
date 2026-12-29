@@ -9,7 +9,7 @@ const server = await createServer({ root, server: { port: 5199 }, logLevel: 'war
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const problems = [];
 async function open(opts = {}, query = '?q=0') {
-  const ctx = await browser.newContext({ viewport: { width: W, height: H }, hasTouch: true, isMobile: true, deviceScaleFactor: 1.5, ...opts });
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, ...opts });
   await ctx.addInitScript((seen) => { if (seen && !localStorage.getItem('saltrunner.v1')) localStorage.setItem('saltrunner.v1', JSON.stringify({ seen })); }, opts.fresh ? null : ['do-lane', 'do-jump', 'do-aim', 'do-shield', 'do-harpoon', 'scuttler', 'roller', 'hauler', 'kite', 'low', 'tall', 'crate']);
   const p = await ctx.newPage(); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader|fallback/i.test(m.text())) problems.push(`${m.type()}: ${m.text()}`); }); p.on('pageerror', (e) => problems.push(`page: ${e.message}`));
   await p.goto(`http://localhost:5199/${query}`); await p.waitForFunction(() => window.__sr); await p.evaluate(() => { __sr.hold(true); window.__skip = (f) => { __sr.stage.dry = true; const r = f(); __sr.stage.dry = false; __sr.step(1 / 240); return r; }; return document.fonts.ready; }); return p;

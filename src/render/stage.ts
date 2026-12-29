@@ -5,14 +5,15 @@ import { applyPalette, makeNoise, U } from './material';
 import { Ground, makeSky } from './backdrop';
 import { MAGENTA, paletteFor, TEAL, GOLD } from './palettes';
 import { gateAhead, Scenery, smooth } from './scenery';
-import { harpoon } from './skiffModels';
-import { Skiff, Spring } from './skiff';
+import { harpoon } from './vehicleModels';
+import { Spring, Vehicle } from './vehicle';
 import { Fx, S } from './fx';
 import { Foes } from './foes';
+import { Pace } from './pace';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-/** pixel ratio cap, scenery density, particle density */
-const TIERS = [[1.75, 1, 1], [1.4, 1, 0.85], [1.1, 0.85, 0.6], [0.85, 0.7, 0.45]] as const;
+/** pixel ratio cap, scenery density, particle density. Effects go first, sharpness last, and never below 1.5. */
+const TIERS = [[2.5, 1, 1], [2.5, 1, 0.65], [2.5, 0.85, 0.5], [2.2, 0.85, 0.5], [1.85, 0.75, 0.42], [1.5, 0.7, 0.4]] as const;
 const GUN_Y = 3, GUN_Z = 2;
 
 export type Shot = 'chase' | 'title';
@@ -21,10 +22,11 @@ export type Shot = 'chase' | 'title';
 export class Stage {
   readonly renderer: THREE.WebGLRenderer; readonly camera = new THREE.PerspectiveCamera(50, 2, 0.3, 700);
   private scene = new THREE.Scene(); private sky = makeSky(); private ground = new Ground(); private scenery = new Scenery();
-  private fx = new Fx(); private skiff = new Skiff(); private foes = new Foes(harpoon());
-  private tier = 0; private lockTier = false; private ema = 12; private settle = 0;
+  private fx = new Fx(); private truck = new Vehicle(); private foes = new Foes(harpoon());
+  private tier = 0; private lockTier = false; private pace = new Pace(TIERS.length - 1);
   private slow = 1; private slowFor = 0; private punch = 0; private trauma = 0; private camX = 0; private camY = new Spring(60, 11); private tilt = 0; private fov = 50;
   private slip = 0; private slipV = 0; private wasOver = false; private lastDist = 0; private clock = 0; private flashAt = 3; private camFrom = 1; private shot: Shot = 'title';
+  private w = 0; private h = 0;
   private pos = new THREE.Vector3(); private look = new THREE.Vector3(); private a = new THREE.Vector3(); private b = new THREE.Vector3(); private dust = 0xffffff; private lastDust = new THREE.Color();
   calm = false;
   /** advance everything but draw nothing (used to skip ahead when staging pictures) */
@@ -36,28 +38,29 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // colours are already display-ready
     this.renderer.info.autoReset = true;
     U.uNoise.value = makeNoise();
-    this.scene.add(this.sky, this.ground.mesh, this.scenery.group, this.skiff.root, this.skiff.world, this.foes.group, this.fx.group);
+    this.scene.add(this.sky, this.ground.mesh, this.scenery.group, this.truck.root, this.truck.world, this.foes.group, this.fx.group);
     const q = new URLSearchParams(location.search).get('q');
     if (q !== null && TIERS[+q]) { this.tier = +q; this.lockTier = true; }
     this.applyTier(); addEventListener('resize', () => this.resize());
     // every world compiled up front, so no gate ever hitches
     this.renderer.compile(this.scene, this.camera);
   }
-  get info() { return { calls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, tier: this.tier, ms: this.ema }; }
+  get info() { return { calls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, tier: this.tier, ms: this.pace.median, ratio: this.renderer.getPixelRatio() }; }
 
   private applyTier() { this.fx.density = TIERS[this.tier]![2] * (this.calm ? 0.7 : 1); this.resize(); }
   resize() {
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TIERS[this.tier]![0])); this.renderer.setSize(w, h, false);
+    const ratio = Math.min(devicePixelRatio || 1, TIERS[this.tier]![0]);
+    if (ratio !== this.renderer.getPixelRatio() || w !== this.w || h !== this.h) { this.w = w; this.h = h; this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false); }
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   }
 
   /** Back to a clean road: new run, or returning to the title. */
-  reset() { this.fx.clear(); this.skiff.reset(); this.foes.reset(); this.slip = this.slipV = 0; this.wasOver = false; this.trauma = 0; this.slowFor = 0; this.slow = 1; this.lastDist = 0; }
+  reset() { this.fx.clear(); this.truck.reset(); this.foes.reset(); this.slip = this.slipV = 0; this.wasOver = false; this.trauma = 0; this.slowFor = 0; this.slow = 1; this.lastDist = 0; }
   setShot(s: Shot) { if (s !== this.shot) { this.shot = s; this.camFrom = 0; } }
 
   events(list: readonly GameEvent[], v: GameView) {
-    const fx = this.fx, sk = this.skiff, d = this.dust;
+    const fx = this.fx, sk = this.truck, d = this.dust;
     for (const e of list) switch (e.type) {
       case 'jump': sk.onJump(); fx.dust(5, v.skiff.x, 0.3, 2, d, 1.4, 3); break;
       case 'land': sk.onLand(fx, d); this.shake(0.16); this.camY.v -= 2.4; break;
@@ -91,7 +94,7 @@ export class Stage {
 
   /** `running` is false while paused, so every idle motion stops too. */
   render(v: GameView, dt: number, running: boolean) {
-    this.quality(dt);
+    this.quality(dt, v);
     dt = Math.min(dt, 0.05); const live = running ? dt : 0;
     this.slowFor = Math.max(0, this.slowFor - dt); if (this.slowFor <= 0) this.slow += (1 - this.slow) * Math.min(1, dt * 9);
     const fxDt = live * this.slow; U.uTime.value += fxDt; this.clock += live;
@@ -111,7 +114,7 @@ export class Stage {
 
     const fx = this.fx; fx.begin();
     this.ground.update(v, a, b); this.scenery.update(v, dist, a, b, TIERS[this.tier]![1], live);
-    this.skiff.update(v, live, this.slow, dist, speed, fx, this.dust, this.calm ? 0.5 : 1);
+    this.truck.update(v, live, this.slow, dist, speed, fx, this.dust, this.calm ? 0.5 : 1);
     this.foes.update(v, fxDt, this.slip, scroll, fx, this.dust);
     this.ambient(v, dist, speed);
     fx.end(fxDt, scroll, this.dust);
@@ -157,7 +160,7 @@ export class Stage {
     let fov = Math.atan(wide) * 360 / Math.PI;
     if (this.shot === 'chase') {
       const lift = this.camY.step(y * 0.34, dt), sway = this.calm ? 0 : 1;
-      this.pos.set(this.camX * 0.62 + Math.sin(t * 0.5) * 0.12 * sway, 6.85 + lift + Math.sin(t * 0.83) * 0.07 * sway, 11.6 - v.speed * 0.012);
+      this.pos.set(this.camX * 0.62 + Math.sin(t * 0.5) * 0.12 * sway, 6.45 + lift + Math.sin(t * 0.83) * 0.07 * sway, 10.7 - v.speed * 0.012);
       this.tilt += ((v.bossActive ? 1 : 0) - this.tilt) * Math.min(1, dt * 1.4); // look up at the moth
       this.look.set(this.camX * 0.7, 1.25 + lift * 0.7 + this.tilt * 1.7, -13);
       fov += (this.calm ? 3 : 9) * smooth(18, 40, speed) - this.punch * (this.calm ? 0 : 5);
@@ -165,7 +168,7 @@ export class Stage {
     } else {
       // three slow title shots on a loop, always leaving the left third for the wordmark
       const n = Math.floor(t / 9) % 3, k = (t % 9) / 9;
-      if (n === 0) { this.pos.set(4.6 - k * 1.4, 1.7 + k * 0.5, -8.2 + k * 0.8); this.look.set(2.4, 1.9, 0); }
+      if (n === 0) { this.pos.set(4.6 - k * 1.4, 1.7 + k * 0.5, -8.2 + k * 0.8); this.look.set(2.3, 1.75, 0); }
       else if (n === 1) { this.pos.set(7.6, 2.2 + k * 1.2, 5.6 - k * 2.6); this.look.set(-2.4, 2.1, 2.5); }
       else { this.pos.set(2.0 + k * 0.8, 3.7 - k * 0.4, 9.6 - k * 1.2); this.look.set(-6.4, 3.1, -8); }
       fov = 46;
@@ -195,9 +198,10 @@ export class Stage {
     out.yaw = Math.atan2(x, z); out.pitch = Math.atan2(y, Math.hypot(x, z));
   }
 
-  private quality(dt: number) {
-    if (this.lockTier || dt > 0.4) return;
-    this.settle += dt; this.ema += (dt * 1000 - this.ema) * 0.04;
-    if (this.settle > 2.5 && this.ema > 21.5 && this.tier < TIERS.length - 1) { this.tier++; this.settle = 0; this.ema = 15; this.applyTier(); }
+  private quality(dt: number, v: GameView) {
+    if (this.lockTier) return;
+    // building a gate's far side or changing camera is a hitch, not a slow phone
+    if ((v.worldBlend > 0.3 && v.worldBlend < 0.75) || this.camFrom < 1) { this.pace.rest(1); return; }
+    const t = this.pace.frame(dt); if (t !== this.tier) { this.tier = t; this.applyTier(); }
   }
 }

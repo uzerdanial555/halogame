@@ -1,6 +1,6 @@
 # Saltrunner
 
-A co-op endless runner across a sea that dried out. Juno drives a six-wheeled sand-skiff, Bram works the gun, and the Reclaimers want both for parts. Play solo with both thumbs, or share a room code and take a seat each. Landscape phones first; keyboard and mouse work too.
+A co-op endless runner across a sea that dried out. Juno drives a patched-up open-top 4x4, Bram stands in the back on the machine gun, and the scrap machines want the lot for parts. Both are desert-patrol troopers. Play solo with both thumbs, or share a room code and take a seat each. Landscape phones first; keyboard and mouse work too.
 
 ## Run it
 
@@ -30,7 +30,7 @@ Scuttlers can be jumped. Rollers and Haulers can't, and a shield won't stop them
 ## Layout
 
 - `src/sim`, `src/net`, `src/session`: the game itself, with no drawing code. `src/contract.ts` is the boundary.
-- `src/render`: three.js. Every model is built from primitives in `*Models.ts`; legs, wings, treads and blades move in one shared vertex shader (`material.ts`).
+- `src/render`: three.js. Every model is built from primitives in `*Models.ts`, smoothed by `build.ts`; legs, wings, treads and blades move in one shared vertex shader (`material.ts`).
 - `src/audio`: score, instruments and effects, all synthesised. A player's own track is kept in IndexedDB on their device and never leaves it.
 - `src/input`, `src/ui`: touch, keys, HUD and menus.
 
@@ -47,6 +47,6 @@ node scripts/smoke.mjs            # play the built game: taps, pause, own music,
 node scripts/smoke.mjs --online   # also open a real room on two phones
 ```
 
-`?q=0` to `?q=3` fixes the graphics level (0 is highest). Otherwise it steps down by itself when frames run long.
+`?q=0` to `?q=5` fixes the graphics level (0 is highest). Otherwise the game picks one from frame times: it cuts effects first and sharpness last, and climbs back when there is room (`src/render/pace.ts`).
 
 Fonts: Big Shoulders Stencil and Saira Condensed, both under the SIL Open Font License (`public/fonts`).

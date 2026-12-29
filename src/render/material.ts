@@ -55,7 +55,7 @@ attribute vec4 iFx;
 #else
 uniform vec4 uFx;
 #endif
-varying vec4 vCol; varying vec3 vLit; varying vec3 vW; varying vec3 vRim; varying vec2 vUvw; varying vec2 vFx;
+varying vec4 vCol; varying vec3 vW; varying vec3 vN; varying float vY; varying vec2 vUvw; varying vec2 vFx;
 mat2 rot(float a){ float s = sin(a), c = cos(a); return mat2(c, s, -s, c); }
 void main(){
   #ifdef USE_INSTANCING
@@ -113,16 +113,7 @@ void main(){
   #endif
   w = modelMatrix * w; n = normalize(mat3(modelMatrix) * n);
   vec3 b = bend(w.xyz);
-  vec3 v = normalize(cameraPosition - b);
-  float key = smoothstep(-0.15, 0.75, dot(n, uKeyDir));
-  float back = max(dot(n, uSunDir), 0.0);
-  vec3 amb = mix(uAmbLo, uAmbHi, n.y * 0.5 + 0.5);
-  // contact darkening near the ground keeps things planted
-  float ao = mix(0.62, 1.0, smoothstep(-0.1, 1.4, w.y));
-  vLit = amb * 0.8 * ao + uKey * key * 0.78 + uSun * back * 0.3
-       + uFlash * vec3(0.7, 0.9, 1.0) * max(dot(n, uFlashDir), 0.0) + lamp(w.xyz, n);
-  float r = pow(1.0 - max(dot(n, v), 0.0), 2.6);
-  vRim = uRim * r * RIM;
+  vN = n; vY = w.y;
   vCol = aCol;
   #ifdef TINTED
   vCol.rgb *= mix(uTint, vec3(1.0), aCol.a);
@@ -133,34 +124,40 @@ void main(){
 
 const FRAG = /* glsl */ `
 ${GLSL_COMMON}
-varying vec4 vCol; varying vec3 vLit; varying vec3 vW; varying vec3 vRim; varying vec2 vUvw; varying vec2 vFx;
+varying vec4 vCol; varying vec3 vW; varying vec3 vN; varying float vY; varying vec2 vUvw; varying vec2 vFx;
 uniform vec3 uHeat; uniform float uGlow;
 void main(){
   // flash below zero means burnt out: no glow, half the colour
   float dead = step(vFx.x, -0.5), lum = vCol.a * (1.0 - dead);
-  vec4 nz = texture2D(uNoise, vUvw);
-  float wear = 0.8 + 0.4 * nz.b;
-  float chip = smoothstep(0.62, 0.72, nz.a * 0.55 + nz.b * 0.5);
-  vec3 base = vCol.rgb * wear * (1.0 - dead * 0.7);
-  base = mix(base, base * 0.62 + vec3(0.03, 0.02, 0.015), chip * 0.7);
-  vec3 c = base * vLit + vRim;
+  vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
+  float nl = dot(n, uKeyDir), key = smoothstep(-0.35, 0.95, nl);
+  vec3 amb = mix(uAmbLo, uAmbHi, smoothstep(-0.9, 0.9, n.y));
+  // contact darkening near the ground keeps things planted
+  float ao = mix(0.62, 1.0, smoothstep(-0.1, 1.4, vY));
+  vec3 lit = amb * 0.82 * ao + uKey * key * 0.8 + uSun * max(dot(n, uSunDir), 0.0) * 0.3
+           + uFlash * vec3(0.7, 0.9, 1.0) * max(dot(n, uFlashDir), 0.0) + lamp(vW, n);
+  float edge = 1.0 - max(dot(n, v), 0.0);
+  // broad, soft wear: paint faded in patches, never speckled
+  vec3 base = vCol.rgb * (0.88 + 0.24 * texture2D(uNoise, vUvw * 0.6).b) * (1.0 - dead * 0.7);
+  vec3 c = base * lit + uRim * edge * edge * edge * RIM * (0.55 + 0.45 * n.y);
+  c += uKey * pow(max(dot(n, normalize(uKeyDir + v)), 0.0), 26.0) * SHINE;
   c = mix(c, vCol.rgb * 1.25 * uGlow, lum);
   vec3 mag = vec3(1.0, 0.12, 0.61);
-  c = mix(c, mag * (0.55 + 0.75 * vLit.g), clamp(vFx.y, 0.0, 1.0) * (0.32 + 0.24 * sin(uTime * 26.0)));
+  c = mix(c, mag * (0.55 + 0.75 * lit.g), clamp(vFx.y, 0.0, 1.0) * (0.32 + 0.24 * sin(uTime * 26.0)));
   c = mix(c, vec3(1.0, 0.97, 0.9), clamp(vFx.x, 0.0, 1.0) * 0.85);
-  c += uHeat * (0.4 + nz.b);
+  c += uHeat * 0.9;
   vec3 d = vW - cameraPosition; float dist = length(d);
   float f = fogAmt(dist) * FOGCAP * (1.0 - 0.35 * lum);
   gl_FragColor = vec4(mix(c, skyBase(d / dist), f), 1.0);
 }`;
 
-export interface MatOpts { rim?: number; fogCap?: number; tinted?: boolean; wingRoot?: number }
+export interface MatOpts { rim?: number; fogCap?: number; tinted?: boolean; wingRoot?: number; shine?: number }
 export function makeMaterial(o: MatOpts = {}) {
   return new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG,
     uniforms: { ...U, uFx: { value: new THREE.Vector4() }, uHeat: { value: new THREE.Color(0, 0, 0) }, uGlow: { value: 1 } },
     defines: {
-      RIM: (o.rim ?? 0.35).toFixed(3), FOGCAP: (o.fogCap ?? 1).toFixed(3), ROOTX: (o.wingRoot ?? 0.35).toFixed(3),
+      RIM: (o.rim ?? 0.35).toFixed(3), SHINE: (o.shine ?? 0.1).toFixed(3), FOGCAP: (o.fogCap ?? 1).toFixed(3), ROOTX: (o.wingRoot ?? 0.35).toFixed(3),
       ...(o.tinted ? { TINTED: 1 } : {}),
     },
   });
@@ -197,7 +194,7 @@ export class Pool {
 }
 
 /** Tileable RGBA: r = distance to crack, g = cell id, b = soft cloud, a = fine grain. */
-export function makeNoise(size = 256): THREE.DataTexture {
+export function makeNoise(size = 512): THREE.DataTexture {
   const d = new Uint8Array(size * size * 4);
   const cells = 9, px: number[] = [], py: number[] = [], id: number[] = [];
   let s = 77; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -224,6 +221,6 @@ export function makeNoise(size = 256): THREE.DataTexture {
   }
   const t = new THREE.DataTexture(d, size, size, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
   return t;
 }

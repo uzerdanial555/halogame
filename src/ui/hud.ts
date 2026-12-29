@@ -6,7 +6,7 @@ import { firstTime, saved } from './store';
 const WORLD = { salt: 'Salt Flats', fungal: 'Fungal Canyon', glass: 'Glass Storm', mills: 'Windmill Scrapyard' } as const;
 const THUMB = '<svg viewBox="0 0 62 78" aria-hidden="true"><path class="thumb" d="M31 3 49 14 52 40 45 60 47 78H15l2-18-7-20 3-26Z"/></svg>';
 /** Stroke length of a button's or reticle's gauge. */
-const GAUGE = 226, HEAT = 74;
+const GAUGE = 233, HEAT = 74;
 export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export const HUD_HTML = `

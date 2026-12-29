@@ -19,7 +19,7 @@ export function makeSky() {
       if (dot(d, at) < 0.0 || l > 1.02) return c;
       vec3 n = vec3(q, sqrt(max(0.0, 1.0 - l * l)));
       float lit = smoothstep(-0.25, 0.7, dot(n, normalize(vec3(-0.7, 0.15, 0.45))));
-      float cr = texture2D(uNoise, q * 0.22 + r).r;
+      float cr = smoothstep(0.3, 0.7, texture2D(uNoise, q * 0.09 + r).b) + 0.25 * smoothstep(0.3, 0.7, texture2D(uNoise, q * 0.25 + r).b);
       vec3 s = tone * (0.72 + 0.3 * cr) * (0.18 + lit);
       return mix(c, mix(c, s, 0.35 + 0.5 * lit), (1.0 - smoothstep(0.97, 1.02, l)) * uMoons);
     }
@@ -100,40 +100,41 @@ export class Ground {
         int kind = nxt ? uKindB : uKindA; float wet = nxt ? uAmp.w : uAmp.z;
         vec3 a = nxt ? uB0 : uA0, b = nxt ? uB1 : uA1, l = nxt ? uB2 : uA2;
         vec2 p = vP.xz;
-        vec4 big = texture2D(uNoise, p * 0.011), mid = texture2D(uNoise, p * 0.05 + 0.3), fine = texture2D(uNoise, p * 0.21);
-        vec4 root = texture2D(uNoise, p * 0.024 + fine.b * 0.012);
+        vec4 big = texture2D(uNoise, p * 0.011), mid = texture2D(uNoise, p * 0.05 + 0.3), fine = texture2D(uNoise, p * 0.13 + 0.17);
+        vec4 root = texture2D(uNoise, p * 0.024 + mid.b * 0.02);
         float m = big.b * 0.6 + mid.b * 0.5, fw = fwidth(p.x) * 1.2 + 0.001;
         vec3 c = mix(b, a, smoothstep(0.32, 0.72, m)); float shine = 0.0; vec3 glow = vec3(0.0);
         if (kind == 0) { // salt polygons with raised rims
-          float cr = 1.0 - smoothstep(0.02, 0.2, mid.r), lip = smoothstep(0.16, 0.3, mid.r) * (1.0 - smoothstep(0.3, 0.55, mid.r));
-          c = mix(c, a * 1.05, mid.g * 0.4); c = mix(c, l, cr * 0.55); c += lip * 0.05; shine = smoothstep(0.42, 0.62, big.b) * (1.0 - cr);
+          float cw = fwidth(mid.r) * 1.5, cr = (1.0 - smoothstep(0.03, 0.22 + cw, mid.r)) * (1.0 - smoothstep(0.25, 0.9, cw)), lip = smoothstep(0.16, 0.34, mid.r) * (1.0 - smoothstep(0.34, 0.8, mid.r));
+          c = mix(c, a * 1.05, mix(0.5, mid.g, smoothstep(0.08, 0.3, mid.r)) * 0.4); c = mix(c, l, cr * 0.55); c += lip * 0.05; shine = smoothstep(0.42, 0.62, big.b) * (1.0 - cr);
         } else if (kind == 1) { // leaf mould threaded with pale roots
-          c = mix(c, b * 0.75, fine.a * 0.35); c = mix(c, vec3(0.98, 0.78, 0.5), (1.0 - smoothstep(0.02, 0.1, root.r)) * 0.42); c += (fine.b - 0.5) * 0.08;
+          c = mix(c, b * 0.75, smoothstep(0.35, 0.7, fine.b) * 0.3); c = mix(c, vec3(0.98, 0.78, 0.5), (1.0 - smoothstep(0.02, 0.12 + fwidth(root.r) * 1.5, root.r)) * 0.4); c += (fine.b - 0.5) * 0.05;
         } else if (kind == 2) { // fused glass, facet by facet
-          float e = 1.0 - smoothstep(0.02, 0.09, mid.r); c = mix(b, a, mid.g) * (0.7 + 0.6 * big.b);
-          glow = l * e * ((0.35 + 0.35 * sin(uTime * 1.3 + mid.g * 20.0)) * (0.4 + 0.6 * smoothstep(6.0, 7.4, abs(p.x)))); shine = 0.4 + 0.6 * mid.g;
+          float ew = fwidth(mid.r) * 1.5, e = (1.0 - smoothstep(0.02, 0.1 + ew, mid.r)) * (1.0 - smoothstep(0.2, 0.8, ew)); c = mix(b, a, mix(0.5, mid.g, smoothstep(0.08, 0.3, mid.r))) * (0.7 + 0.6 * big.b);
+          glow = l * e * ((0.35 + 0.35 * sin(uTime * 1.3 + big.b * 20.0)) * (0.4 + 0.6 * smoothstep(6.0, 7.4, abs(p.x)))); shine = 0.4 + 0.6 * mix(0.5, mid.g, smoothstep(0.08, 0.3, mid.r));
         } else { // rippled grit and oil
-          float rip = sin(p.y * 2.3 + mid.b * 9.0 + p.x * 0.6); c += rip * 0.035 * (1.0 - smoothstep(20.0, 70.0, -vB.z));
-          float oil = smoothstep(0.6, 0.66, big.b * 0.55 + mid.b * 0.5); c = mix(c, l * 0.8, oil * 0.75); c = mix(c, c * 0.8, fine.a * 0.4); shine = oil * 4.0;
+          float rip = sin(p.y * 2.3 + mid.b * 9.0 + p.x * 0.6); c += rip * 0.035 * (1.0 - smoothstep(8.0, 34.0, -vB.z));
+          float oil = smoothstep(0.6, 0.66, big.b * 0.55 + mid.b * 0.5); c = mix(c, l * 0.8, oil * 0.75); shine = oil * 3.0;
         }
         // the road: packed, rutted, marked in three lanes
         float ax = abs(p.x), road = 1.0 - smoothstep(6.0, 7.4, ax + (mid.b - 0.5) * 1.6);
         c = mix(c, mix(a, b, 0.62) * (0.84 + 0.16 * fine.b), road * 0.72);
         float lx = abs(mod(p.x + 2.0, 4.0) - 2.0);
         c *= 1.0 - road * 0.13 * (1.0 - smoothstep(0.2, 0.42, abs(lx - 1.4))) * (0.6 + 0.4 * fine.b);
+        float dq = fract(p.y / 7.0), dw = clamp(fwidth(p.y) / 7.0 * 1.2, 0.012, 0.3);
         float edge = 1.0 - smoothstep(0.09, 0.09 + fw, abs(ax - 6.05) - 0.05);
-        float dash = (1.0 - smoothstep(0.075, 0.075 + fw, abs(ax - 2.0) - 0.05)) * step(0.45, fract(p.y / 7.0));
+        float dash = (1.0 - smoothstep(0.075, 0.075 + fw, abs(ax - 2.0) - 0.05)) * smoothstep(0.0, dw, dq - 0.45) * (1.0 - smoothstep(1.0 - dw, 1.0, dq));
         float mark = max(edge, dash) * (0.55 + 0.45 * fine.b);
         c = mix(c, kind == 0 ? l * 0.8 : mix(vec3(0.96, 0.9, 0.78), l, kind == 2 ? 0.6 : 0.0), mark * 0.82);
         glow += kind == 2 ? l * mark * 0.35 : vec3(0.0);
-        vec3 v = normalize(vB - cameraPosition), n = normalize(vN + vec3(fine.b - 0.5, 0.0, fine.a - 0.5) * 0.16);
+        vec3 v = normalize(vB - cameraPosition), n = normalize(vN + vec3(mid.b - 0.5, 0.0, big.b - 0.5) * 0.1);
         float key = smoothstep(-0.1, 0.8, dot(n, uKeyDir));
         vec3 lit = mix(uAmbLo, uAmbHi, 0.75) * 0.72 + uKey * key * 0.66 + uFlash * vec3(0.35, 0.45, 0.5) + lamp(vec3(vP.x, vP.y, uRoad - vP.z), n);
         c = c * lit + glow;
         vec3 r = reflect(v, n); r.y = abs(r.y);
         float fr = pow(1.0 - max(-v.y, 0.0), 3.0);
         c = mix(c, skyBase(r), clamp(fr * wet * (0.35 + shine), 0.0, 0.72));
-        c += uSun * pow(max(dot(r, uSunDir), 0.0), 90.0) * (0.25 + shine) * wet;
+        c += uSun * pow(max(dot(r, uSunDir), 0.0), 60.0) * (0.22 + min(shine, 1.0) * 0.6) * wet;
         gl_FragColor = vec4(mix(c, skyBase(v), fogAmt(length(vB - cameraPosition))), 1.0);
       }`,
     });

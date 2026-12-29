@@ -1,12 +1,12 @@
 # SALTRUNNER - build spec
-Two salvagers race a six-wheeled sand-skiff across a dried-out ocean world while the Reclaimers (scrap-machine swarm) try to strip it for parts. Epic, big-sky, bouncy-suspension arcade action.
+Two salvagers race a salvaged 4x4 across a dried-out ocean world while the Reclaimers (scrap-machine swarm) try to strip it for parts. Epic, big-sky, bouncy-suspension arcade action.
 
 ## Originality rule (hard)
 Everything is original: names, vehicle, armour, enemies, ships, scenery, HUD, fonts and music, with no resemblance to any existing franchise. No outside art, models or audio: all geometry and sound is generated in code.
 
 ## World
-- Skiff: long low wedge, six tall spoked wheels with visible independent suspension, tattered triangular sail-fin, ring-mounted gun at stern. Rust orange + bone.
-- Juno (driver): round brass diving-bell helmet, patched teal poncho, bulky pressure armour. Bram (gunner): slit welding visor, huge quilted shoulders, long scarf that streams. Both visible on the skiff.
+- 4x4: rugged open-top salvage truck, four chunky tyres on long-travel suspension, flat windscreen frame, roll hoop, snorkel, rear spare wheel, multi-barrel gun on a rear pintle. Rust orange, bone, teal.
+- Juno (driver) and Bram (gunner): desert patrol troopers in rounded helmets, goggles, field jackets and scarves. Juno compact, at the wheel; Bram broad, with ear protection and a radio pack, standing at the gun.
 - Ground: Scuttler (crab-legged scrap walker, changes lane with a tell), Roller (spiked drum with a glowing core, cannot be rammed), Hauler (from 180 s; slow armoured crawler, 2 lanes wide, high HP).
 - Air: Kite-Jaw (flapping jointed paper-kite skeleton of dark iron, lantern belly). Boss from 240 s and every 180 s: the Lantern Moth (giant kite, 3 lantern weak points, fires lane salvos).
 - Worlds, switching every 60 s through a tunnel/gate with a 6 s breather: Salt Flats (ship ribs, pale dawn, two moons); Fungal Canyon (tall caps, amber dusk); Glass Storm (night, shards, lightning); Windmill Scrapyard (toxic-gold sunset, turning mills). Then they loop with changed light.
@@ -44,6 +44,6 @@ Keyboard/mouse: A/D/arrows, W/Space jump, Shift shield; mouse aim, hold to fire,
 - src/render/, src/audio/, src/input/, src/ui/, src/main.ts, index.html, public/, PWA config: owned by VIEW.
 - src/contract.ts: the shared types; neither side changes it without saying so in the report.
 
-Rendering: instancing + pools, < 80 draw calls, < 120k tris, DPR cap 1.75 with automatic step-down, no per-frame allocation. Blob shadows. Camera behind and above the skiff, slight sway, FOV kick with speed, shake on hits (respect prefers-reduced-motion).
+Rendering: instancing + pools, < 80 draw calls, < 180k tris, DPR cap 2.5, effects cut before resolution, floor 1.5, recovers, no per-frame allocation. Blob shadows. Camera behind and above the 4x4, slight sway, FOV kick with speed, shake on hits (respect prefers-reduced-motion).
 Audio: WebAudio only. Original driving loop at ~138 BPM: hand drums + taiko-like hits, plucked ostinato, reed-organ drone, soaring lead; layers join with intensity; a new key/mode per world; boss variation; SFX for everything. Unlock on first tap; resume after interruption; music + SFX volume, mute.
 UI: title, Solo / Create room / Join room, lobby (big code, Share link `?room=CODE`, role pick + swap, ready), HUD, pause, game over (score, best, retry, swap roles), rotate-phone overlay in portrait, safe-area insets, 44 px targets, first-run ghost-thumb hints. Wake lock while playing. PWA: installable, icons (generated), offline solo, update prompt in menus only.

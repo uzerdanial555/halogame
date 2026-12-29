@@ -49,15 +49,15 @@ export class Fx {
       fragmentShader: /* glsl */ `${GLSL_COMMON}
       varying vec2 vQ; varying vec4 vC; varying vec2 vM;
       void main(){
-        int k = int(vM.x + 0.5); float r = length(vQ), a = 0.0; vec3 c = vC.rgb;
+        int k = int(vM.x + 0.5); float r = length(vQ), a = 0.0, w = max(fwidth(vQ.x), fwidth(vQ.y)) * 1.2 + 0.001; vec3 c = vC.rgb;
         if (k == 0 || k == 9) { a = max(0.0, 1.0 - r); a = a * a * (1.0 + 1.6 * a * a); c += vec3(0.5) * smoothstep(0.6, 1.0, 1.0 - r); }
         else if (k == 1) { float n = texture2D(uNoise, vQ * 0.21 + vC.rg * 3.0 + vC.a * 0.25).b; a = smoothstep(1.0, 0.25, r + (n - 0.5) * 1.1); c *= 0.8 + 0.4 * n + 0.15 * vQ.y; }
         else if (k == 2 || k == 8) { a = smoothstep(0.62, 0.9, r) * (1.0 - smoothstep(0.92, 1.0, r)); a += 0.18 * smoothstep(0.2, 0.9, r) * step(r, 0.92); }
-        else if (k == 3) { float y = vQ.y + abs(vQ.x) * 0.85; a = (step(0.05, y) * step(y, 0.5) + step(-0.75, y) * step(y, -0.32)) * step(abs(vQ.x), 0.86); }
+        else if (k == 3) { float y = vQ.y + abs(vQ.x) * 0.85; a = (smoothstep(-w, w, y - 0.05) * smoothstep(-w, w, 0.5 - y) + smoothstep(-w, w, y + 0.75) * smoothstep(-w, w, -0.32 - y)) * smoothstep(-w, w, 0.86 - abs(vQ.x)); }
         else if (k == 4) { vec2 q = abs(vQ); a = clamp(0.06 / (q.x * q.y * 9.0 + 0.03) - 0.25, 0.0, 1.0) * (1.0 - smoothstep(0.3, 1.0, r)); c += 0.4 * (1.0 - r); }
-        else if (k == 5) { float d = abs(vQ.x) + abs(vQ.y); a = smoothstep(0.76, 0.8, d) * step(d, 0.98) * step(0.26, min(abs(vQ.x), abs(vQ.y)) + step(0.62, abs(vQ.y))); }
+        else if (k == 5) { float d = abs(vQ.x) + abs(vQ.y); a = smoothstep(0.76 - w, 0.78 + w, d) * (1.0 - smoothstep(0.97 - w * 2.0, 0.99, d)) * step(0.26, min(abs(vQ.x), abs(vQ.y)) + step(0.62, abs(vQ.y))); }
         else if (k == 6) { a = (1.0 - smoothstep(0.1, 1.0, abs(vQ.y))) * smoothstep(-1.0, 0.7, vQ.x) * (1.0 - smoothstep(0.85, 1.0, vQ.x)); c += 0.35 * smoothstep(0.2, 0.9, vQ.x); }
-        else { float y = vQ.y * 0.5 + 0.5; a = step(abs(vQ.x), y * 0.6) * step(0.05, y); c *= 0.75 + 0.5 * step(0.0, vQ.x); }
+        else { float y = vQ.y * 0.5 + 0.5; a = smoothstep(-w, w, y * 0.6 - abs(vQ.x)) * smoothstep(0.02, 0.05 + w, y) * (1.0 - smoothstep(0.97 - w, 1.0, y)); c *= 1.0 + 0.25 * smoothstep(-0.3, 0.3, vQ.x); }
         a *= vC.a; if (a < 0.004) discard;
         gl_FragColor = vec4(c * a, a * (1.0 - vM.y));
       }`,
@@ -82,7 +82,7 @@ export class Fx {
       fragmentShader: /* glsl */ `${GLSL_COMMON} varying vec2 vQ; varying float vP; void main(){
         float along = vQ.y * 52.0, ax = abs(vQ.x);
         float filled = 1.0 - smoothstep(vP - 0.012, vP, vQ.y);
-        float chev = step(0.5, fract((along - ax * 2.2) / 4.2 - uTime * 2.6));
+        float cq = (along - ax * 2.2) / 4.2 - uTime * 2.6, cw = clamp(fwidth(cq), 0.01, 0.5), cf = fract(cq), chev = smoothstep(0.5 - cw, 0.5 + cw, cf) * (1.0 - smoothstep(1.0 - cw * 2.0, 1.0, cf));
         float rail = smoothstep(0.86, 0.9, ax), front = exp(-abs(vQ.y - vP) * 60.0);
         float a = filled * (0.34 + 0.42 * chev) + rail * 0.9 + front * 0.9 + (1.0 - filled) * chev * 0.16;
         a *= smoothstep(0.0, 0.05, vQ.y) * (1.0 - smoothstep(0.97, 1.0, vQ.y));
