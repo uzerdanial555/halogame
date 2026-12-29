@@ -1,4 +1,4 @@
-import type { LocalInput } from '../src/contract';
+import { INTRO_SECONDS, type LocalInput } from '../src/contract';
 import { LoopbackHub } from '../src/net/loopback';
 import { botDrive, botGun, emptyInput } from '../src/sim/bot';
 import { DT } from '../src/sim/constants';
@@ -15,7 +15,8 @@ export function run(hub: LoopbackHub, peers: Peer[], seconds: number): void {
     for (const p of peers) {
       if (p.frozen) continue;
       const i2 = p.input, role = p.s.status.myRole;
-      i2.laneDelta = 0; i2.jump = i2.shield = i2.harpoon = i2.firing = false;
+      if (p.bot) i2.steer = 0;
+      i2.jump = i2.shield = i2.harpoon = i2.firing = false;
       if (p.bot && p.s.status.phase === 'playing') {
         if (role !== 'gunner') botDrive(p.s.sim, i2);
         if (role !== 'driver') botGun(p.s.sim, i2);
@@ -37,5 +38,5 @@ export async function pair(opts = { delay: 0.2, loss: 0.02, seed: 5 }, worldSeed
 
 export function start(hub: LoopbackHub, a: Peer, b: Peer): void {
   a.s.setReady(true); b.s.setReady(true);
-  run(hub, [a, b], 4);
+  run(hub, [a, b], INTRO_SECONDS + 1.5);
 }

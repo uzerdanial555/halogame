@@ -10,7 +10,7 @@ export interface Snapshot {
 /** Ids from rows long gone are dropped so the message stays small. */
 export function takeSnapshot(s: SimState): Snapshot {
   const rows = s.schedule.rows;
-  const floor = rows[s.rowHead] ? rows[s.rowHead].index * 8 - 64 : 0;
+  const floor = rows[s.rowHead] ? rows[s.rowHead].index * 16 - 128 : 0;
   const recent = (id: number): boolean => id >= floor;
   return {
     seed: s.seed, tick: s.tick, driver: { ...s.driver }, gun: { ...s.gun },

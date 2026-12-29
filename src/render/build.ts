@@ -18,6 +18,10 @@ export const HINGE = {
   piston: 10,
   /** tread cleat: slides along z and wraps */ cleat: 11,
   /** slow lean from the ground up */ sway: 12,
+  /** springy rod: bends back and shivers, more with the pose value */ whip: 13,
+  /** turns about its own upright axis, for dishes, beams and mast heads */ spinY: 14,
+  /** plate that breaks away once the pose value passes `phase` */ shed: 15,
+  /** floating plate: drifts out from the origin by `amp`, pulled in tight as the pose value rises */ gather: 16,
 } as const;
 export type HingeKind = (typeof HINGE)[keyof typeof HINGE];
 
@@ -34,10 +38,23 @@ export interface Put {
   bevel?: number;
 }
 
+/** What a part is made of: roughness, metalness, and which kind of wear the shader gives it. */
+export type Stuff = readonly [rough: number, metal: number, kind: number];
+export const STUFF = {
+  plain: [0.8, 0, 0], paint: [0.68, 0.05, 1], cloth: [0.95, 0, 2], camo: [0.95, 0, 5], steel: [0.42, 0.85, 3], gunmetal: [0.5, 0.7, 3], rubber: [0.93, 0, 4],
+  wood: [0.75, 0, 0], leather: [0.6, 0, 2], skin: [0.62, 0, 0], brass: [0.3, 0.9, 3], stone: [0.92, 0, 0],
+} as const satisfies Record<string, Stuff>;
+export interface Bake {
+  /** voxel size for baked shade in corners and undersides; leave out for none */
+  ao?: number;
+  /** cut edges longer than this first, so shade can fall across big panels */
+  split?: number;
+}
+
 /** Faces meeting at less than this angle share a smooth normal. */
 const CREASE = Math.cos(52 * Math.PI / 180);
 /** Modelling calls name a rough segment count; round things get enough to read as round. */
-const fine = (n: number, o: Put) => o.hard || n < 5 ? n : Math.round(n * 1.7);
+const fine = (n: number, o: Put, r = 1) => o.hard || n < 5 ? n : r < 0.022 ? 5 : r < 0.05 ? Math.min(8, n) : Math.round(n * (r < 0.12 ? 1.2 : 1.6));
 
 const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
 const vp = new THREE.Vector3(), vs = new THREE.Vector3();
@@ -47,13 +64,16 @@ const col = new THREE.Color();
 
 export class Kit {
   private pos: number[] = []; private nor: number[] = []; private col: number[] = [];
-  private piv: number[] = []; private ani: number[] = [];
+  private piv: number[] = []; private ani: number[] = []; private mat: number[] = []; private stuff: Stuff = STUFF.plain;
   private hinge: [number, number, number, number] = [0, 0, 0, 0];
   private an: [number, number] = [0, 0];
   private base = new THREE.Matrix4(); private part: number[] = []; private parts = 0;
   private rnd: () => number;
 
   constructor(seed = 1) { this.rnd = rng(seed); }
+
+  /** Following parts are made of this. */
+  of(m: Stuff) { this.stuff = m; return this; }
 
   rand(lo = 0, hi = 1) { return lo + (hi - lo) * this.rnd(); }
 
@@ -93,7 +113,7 @@ export class Kit {
       for (const v of [a, b, c]) {
         this.pos.push(v.x, v.y, v.z); this.nor.push(n.x, n.y, n.z);
         this.col.push(col.r * k, col.g * k, col.b * k, glow);
-        this.piv.push(...this.hinge); this.ani.push(...this.an);
+        this.piv.push(...this.hinge); this.ani.push(...this.an); this.mat.push(...this.stuff);
       }
     }
     g.dispose();
@@ -101,8 +121,8 @@ export class Kit {
   }
 
   box(w: number, h: number, d: number, hex: number, o: Put = {}) { const s = Math.min(w, h, d), b = o.bevel ?? (s >= 0.09 && !o.hard ? Math.min(0.09, s * 0.2) : 0); return this.add(b ? chamfer(w / 2, h / 2, d / 2, b) : new THREE.BoxGeometry(w, h, d), hex, o); }
-  cyl(rTop: number, rBot: number, h: number, seg: number, hex: number, o: Put = {}) { return this.add(new THREE.CylinderGeometry(rTop, rBot, h, fine(seg, o)), hex, o); }
-  ball(r: number, w: number, h: number, hex: number, o: Put = {}) { return this.add(new THREE.SphereGeometry(r, fine(w, o), fine(h, o)), hex, o); }
+  cyl(rTop: number, rBot: number, h: number, seg: number, hex: number, o: Put = {}) { return this.add(new THREE.CylinderGeometry(rTop, rBot, h, fine(seg, o, Math.max(rTop, rBot))), hex, o); }
+  ball(r: number, w: number, h: number, hex: number, o: Put = {}) { return this.add(new THREE.SphereGeometry(r, fine(w, o, r), Math.min(h * 2, fine(h, o, r))), hex, o); }
   gem(r: number, hex: number, o: Put = {}) { return this.add(new THREE.OctahedronGeometry(r), hex, o); }
   rock(r: number, hex: number, o: Put = {}) {
     const g = new THREE.IcosahedronGeometry(r, o.hard ? 1 : 3), p = g.getAttribute('position');
@@ -116,7 +136,7 @@ export class Kit {
     return this.add(g, hex, o);
   }
   ring(r: number, tube: number, rs: number, ts: number, hex: number, o: Put & { arc?: number } = {}) {
-    return this.add(new THREE.TorusGeometry(r, tube, rs < 6 && !o.hard && tube > 0.05 ? 7 : rs, fine(ts, o), o.arc ?? Math.PI * 2), hex, o);
+    return this.add(new THREE.TorusGeometry(r, tube, tube < 0.02 && !o.hard ? 4 : rs < 6 && !o.hard && tube > 0.05 ? 7 : rs, fine(ts, o, r * 0.5), o.arc ?? Math.PI * 2), hex, o);
   }
   lathe(pts: readonly (readonly [number, number])[], seg: number, hex: number, o: Put = {}) {
     let v = pts.map(([x, y]) => new THREE.Vector2(x, y));
@@ -126,7 +146,7 @@ export class Kit {
   /** Bar between two points with end radii: struts, bones, legs. */
   bar(p: V3, to: V3, r0: number, r1: number, hex: number, seg = 5, o: Put = {}) {
     const from = new THREE.Vector3(...p), dir = new THREE.Vector3(...to).sub(from), len = dir.length();
-    const g = new THREE.CylinderGeometry(r1, r0, len, fine(seg, o));
+    const g = new THREE.CylinderGeometry(r1, r0, len, fine(seg, o, Math.max(r0, r1)));
     const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
     g.applyMatrix4(new THREE.Matrix4().compose(from.addScaledVector(dir, 0.5), turn, new THREE.Vector3(1, 1, 1)));
     return this.add(g, hex, o);
@@ -152,7 +172,8 @@ export class Kit {
   }
   /** One continuous round tube along a path, for anything bent: ribs, stems, pipes. */
   tube(path: readonly V3[], radius: (t: number) => number, hex: number, seg = 10, o: Put = {}) {
-    const c = new THREE.CatmullRomCurve3(path.map((q) => new THREE.Vector3(...q))), n = path.length * 2, v: number[] = [], up = new THREE.Vector3(0, 0, 1), rows: V3[][] = [];
+    if (radius(0.5) < 0.012) seg = Math.min(seg, 4); else if (radius(0.5) < 0.03) seg = Math.min(seg, 6);
+    const c = new THREE.CatmullRomCurve3(path.map((q) => new THREE.Vector3(...q))), n = path.length * (radius(0.5) < 0.03 ? 1 : 2) + 1, v: number[] = [], up = new THREE.Vector3(0, 0, 1), rows: V3[][] = [];
     for (let i = 0; i <= n; i++) { const t = i / n, p = c.getPointAt(t), d = c.getTangentAt(t), x = new THREE.Vector3().crossVectors(d, up).normalize(), y = new THREE.Vector3().crossVectors(x, d), r = radius(t); rows.push(Array.from({ length: seg }, (_, k): V3 => { const a = k / seg * Math.PI * 2, ca = Math.cos(a) * r, sa = Math.sin(a) * r; return [p.x + x.x * ca + y.x * sa, p.y + x.y * ca + y.y * sa, p.z + x.z * ca + y.z * sa]; })); }
     for (let i = 0; i < n; i++) for (let k = 0; k < seg; k++) { const a = rows[i]![k]!, b = rows[i]![(k + 1) % seg]!, d = rows[i + 1]![(k + 1) % seg]!, e = rows[i + 1]![k]!; v.push(...a, ...d, ...b, ...a, ...e, ...d); }
     for (let k = 1; k + 1 < seg; k++) v.push(...rows[n]![0]!, ...rows[n]![k + 1]!, ...rows[n]![k]!);
@@ -179,7 +200,7 @@ export class Kit {
   get tris() { return this.pos.length / 9; }
 
   /** Smooth across shallow angles, keep real edges, then share identical corners. */
-  bake(): THREE.BufferGeometry {
+  bake(opt: Bake = {}): THREE.BufferGeometry {
     const P = this.pos, N = this.nor, nv = P.length / 3, near = new Map<number, number[]>();
     const key = (i: number, seed: number) => { let h1 = seed | 0, h2 = 0x9e3779b9; for (let c = 0; c < 3; c++) { const q = Math.round(P[i * 3 + c]! * 4096) | 0; h1 = Math.imul(h1 ^ q, 0x85ebca6b); h1 ^= h1 >>> 13; h2 = Math.imul(h2 ^ q, 0xc2b2ae35); h2 ^= h2 >>> 15; } return (h1 >>> 0) * 1048576 + (h2 >>> 12); };
     const keys = new Float64Array(nv);
@@ -201,8 +222,74 @@ export class Kit {
     const take = (src: ArrayLike<number>, w: number) => { const a = new Float32Array(pick.length * w); pick.forEach((i, n) => { for (let c = 0; c < w; c++) a[n * w + c] = src[i * w + c]!; }); return new THREE.BufferAttribute(a, w); };
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', take(P, 3)); g.setAttribute('normal', take(out, 3)); g.setAttribute('aCol', take(this.col, 4)); g.setAttribute('aPivot', take(this.piv, 4)); g.setAttribute('aAnim', take(this.ani, 2));
+    const mat = take(this.mat, 3), full = new Float32Array(mat.count * 4); for (let i = 0; i < mat.count; i++) { for (let c = 0; c < 3; c++) full[i * 4 + c] = mat.array[i * 3 + c]!; full[i * 4 + 3] = 1; }
+    g.setAttribute('aMat', new THREE.BufferAttribute(full, 4));
     g.setIndex(index);
+    if (opt.split) split(g, opt.split);
+    if (opt.ao) shade(g, opt.ao);
     return g;
+  }
+
+  /** Bent sheet metal: a [z, y] path extruded across x, `t` thick. */
+  fold(path: readonly (readonly [number, number])[], x0: number, x1: number, t: number, hex: number, o: Put = {}) {
+    const v: number[] = [], n = path.length, up: V3[][] = [[], [], [], []];
+    path.forEach(([z, y], i) => { const a = path[Math.max(0, i - 1)]!, b = path[Math.min(n - 1, i + 1)]!, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nz = -(b[1] - a[1]) / l * t / 2, ny = (b[0] - a[0]) / l * t / 2; up[0]!.push([x0, y + ny, z + nz]); up[1]!.push([x1, y + ny, z + nz]); up[2]!.push([x1, y - ny, z - nz]); up[3]!.push([x0, y - ny, z - nz]); });
+    const mz = (path[0]![0] + path[1]![0]) / 2, my = (path[0]![1] + path[1]![1]) / 2;
+    const tri = (a: V3, b: V3, c: V3, flip: boolean) => { if (flip) v.push(...a, ...c, ...b); else v.push(...a, ...b, ...c); };
+    // work out once which way round faces outward
+    const A = up[0]![0]!, B = up[1]![0]!, C = up[1]![1]!, ny = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]), nz = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]), flip = ny * (A[1] - my) + nz * (A[2] - mz) + (ny * (C[1] - my) + nz * (C[2] - mz)) < 0;
+    for (let i = 0; i + 1 < n; i++) for (let k = 0; k < 4; k++) { const a = up[k]![i]!, b = up[(k + 1) % 4]![i]!, c = up[(k + 1) % 4]![i + 1]!, d = up[k]![i + 1]!; tri(a, b, c, flip); tri(a, c, d, flip); }
+    for (const i of [0, n - 1]) { const q = up.map((u) => u[i]!), f = (i === 0) !== flip; tri(q[0]!, q[2]!, q[1]!, !f); tri(q[0]!, q[3]!, q[2]!, !f); }
+    return this.add(raw(v), hex, o);
+  }
+  /** Cloth over a body: smooth skin with creases that bunch where `bunch(t)` is high. */
+  cloth(rings: readonly (readonly [number, number, number, number, number])[], hex: number, amp = 0.05, bunch: (t: number) => number = () => 1, seg = 18) {
+    const c = [0, 1, 2, 3, 4].map((j) => new THREE.CatmullRomCurve3(rings.map((r, i) => new THREE.Vector3(r[j]!, i, 0)))), n = Math.round(rings.length * 2.2), v: number[] = [], rows: V3[][] = [], w = this.rand(0, 6);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, g = c.map((q) => q.getPoint(t).x), f = amp * bunch(t), row: V3[] = [];
+      for (let k = 0; k < seg; k++) { const a = k / seg * Math.PI * 2, m = 1 + f * (Math.sin(a * 3 + t * 21 + w) * 0.6 + Math.sin(a * 5 - t * 34 + w * 2) * 0.4); row.push([g[0]! + Math.sin(a) * g[3]! * m, g[1]!, g[2]! + Math.cos(a) * g[4]! * m]); }
+      rows.push(row);
+    }
+    for (let i = 0; i < n; i++) for (let k = 0; k < seg; k++) { const a = rows[i]![k]!, b = rows[i]![(k + 1) % seg]!, d = rows[i + 1]![(k + 1) % seg]!, e = rows[i + 1]![k]!; v.push(...a, ...b, ...d, ...a, ...d, ...e); }
+    return this.add(raw(v), hex);
+  }
+}
+
+/** Halve every edge longer than `max` until none is left; neighbours share the cut, so nothing cracks. */
+function split(g: THREE.BufferGeometry, max: number) {
+  const names = Object.keys(g.attributes), data = names.map((n) => Array.from(g.getAttribute(n).array)), size = names.map((n) => g.getAttribute(n).itemSize), P = data[names.indexOf('position')]!;
+  let ix = Array.from(g.getIndex()!.array), count = P.length / 3;
+  for (let pass = 0; pass < 6; pass++) {
+    const mid = new Map<number, number>(), out: number[] = []; let cut = false;
+    const half = (a: number, b: number) => {
+      const lo = Math.min(a, b), hi = Math.max(a, b), k = lo * 1e6 + hi, had = mid.get(k); if (had !== undefined) return had;
+      const l = Math.hypot(P[a * 3]! - P[b * 3]!, P[a * 3 + 1]! - P[b * 3 + 1]!, P[a * 3 + 2]! - P[b * 3 + 2]!); if (l <= max) { mid.set(k, -1); return -1; }
+      data.forEach((d, i) => { for (let c = 0; c < size[i]!; c++) d.push((d[a * size[i]! + c]! + d[b * size[i]! + c]!) / 2); }); mid.set(k, count); cut = true; return count++;
+    };
+    for (let i = 0; i < ix.length; i += 3) {
+      let a = ix[i]!, b = ix[i + 1]!, c = ix[i + 2]!, x = half(a, b), y = half(b, c), z = half(c, a); const n = +(x >= 0) + +(y >= 0) + +(z >= 0);
+      if (n === 0) out.push(a, b, c);
+      else if (n === 3) out.push(a, x, z, x, b, y, z, y, c, x, y, z);
+      else { while (n === 1 ? x < 0 : z >= 0) { [a, b, c] = [b, c, a]; [x, y, z] = [y, z, x]; } if (n === 1) out.push(a, x, c, x, b, c); else out.push(x, b, y, a, x, y, a, y, c); }
+    }
+    ix = out; if (!cut) break;
+  }
+  names.forEach((n, i) => g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(data[i]!), size[i]!))); g.setIndex(ix);
+}
+
+/** Shade corners and undersides: mark filled cells, then look around from every corner of the mesh. */
+function shade(g: THREE.BufferGeometry, cell: number) {
+  const P = g.getAttribute('position').array, N = g.getAttribute('normal').array, M = g.getAttribute('aMat').array as Float32Array, ix = g.getIndex()!.array, full = new Set<number>();
+  const key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 512) * 1048576 + (Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512;
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = ix[i]! * 3, b = ix[i + 1]! * 3, c = ix[i + 2]! * 3, l = Math.max(Math.hypot(P[a]! - P[b]!, P[a + 1]! - P[b + 1]!, P[a + 2]! - P[b + 2]!), Math.hypot(P[a]! - P[c]!, P[a + 1]! - P[c + 1]!, P[a + 2]! - P[c + 2]!), Math.hypot(P[c]! - P[b]!, P[c + 1]! - P[b + 1]!, P[c + 2]! - P[b + 2]!)), n = Math.min(40, Math.ceil(l / cell / 0.8));
+    for (let u = 0; u <= n; u++) for (let v = 0; v <= n - u; v++) { const p = u / n, q = v / n, w = 1 - p - q; full.add(key(P[a]! * w + P[b]! * p + P[c]! * q, P[a + 1]! * w + P[b + 1]! * p + P[c + 1]! * q, P[a + 2]! * w + P[b + 2]! * p + P[c + 2]! * q)); }
+  }
+  const dirs: V3[] = []; for (let i = 0; i < 26; i++) { const y = 1 - (i + 0.5) / 13, r = Math.sqrt(1 - y * y), a = i * 2.39996; dirs.push([Math.cos(a) * r, y, Math.sin(a) * r]); }
+  for (let i = 0; i < P.length / 3; i++) {
+    const o = i * 3, nx = N[o]!, ny = N[o + 1]!, nz = N[o + 2]!, x = P[o]! + nx * cell * 1.5, y = P[o + 1]! + ny * cell * 1.5, z = P[o + 2]! + nz * cell * 1.5; let hit = 0, sum = 0;
+    for (const d of dirs) { const c = d[0] * nx + d[1] * ny + d[2] * nz; if (c < 0.2) continue; sum += c; for (let s = 1; s < 8; s++) if (full.has(key(x + d[0] * s * cell, y + d[1] * s * cell, z + d[2] * s * cell))) { hit += c * (1.1 - s / 8); break; } }
+    M[i * 4 + 3] = Math.max(0.28, 1 - hit / (sum || 1) * 0.95);
   }
 }
 

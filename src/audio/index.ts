@@ -1,4 +1,5 @@
 import type { GameEvent, GameView } from '../contract';
+import { isHound } from '../render/foes';
 import { Music, type Mode } from './music';
 import { makeSamples } from './samples';
 import { Sfx } from './sfx';
@@ -7,6 +8,10 @@ import { loadTrack, removeTrack, saveTrack } from './mytrack';
 export interface Volumes { music: number; sfx: number; muted: boolean }
 
 type Ctx = typeof AudioContext;
+/** 0..1, how near the nearest flying thing is; sign tells rotor (+) from alien (-) */
+function hum(v: GameView) { let best = 0; for (const e of v.enemies) if (e.kind === 'kite' || e.kind === 'moth' || e.air) { const k = Math.max(0.15, 1 - e.z / 90); if (k > Math.abs(best)) best = e.kind === 'kite' && isHound(e.id) ? k : -k; } return best; }
+/** 0..1, how close the nearest rocket is to landing */
+function incoming(v: GameView) { let k = 0; for (const r of v.rockets) k = Math.max(k, 0.02 + r.progress * 0.98); return k; }
 const curve = (v: number) => v * v;
 
 /** Wires music and effects to the speakers, and keeps them alive through mobile interruptions. */
@@ -23,11 +28,20 @@ export class Sound {
     const wake = () => this.unlock();
     // touchend/pointerup/click are the gestures iOS accepts; keep listening, since calls and Siri can suspend us again
     for (const e of ['pointerup', 'touchend', 'click', 'keydown'] as const) addEventListener(e, wake, { passive: true, capture: true });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { void this.ctx?.suspend(); this.own?.pause(); } else this.unlock(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { void this.ctx?.suspend(); this.own?.pause(); this.silent?.pause(); } else this.unlock(); });
+    for (const e of ['pageshow', 'focus'] as const) addEventListener(e, () => { if (this.ctx) this.unlock(); });
+    setInterval(() => this.watch(), 1000);
     setInterval(() => { if (this.ctx?.state === 'running' && this.music && !this.trackName) this.music.schedule(this.ctx.currentTime + 0.18); }, 40);
     void loadTrack().then((t) => { if (t) { this.storedName = t.name; if (useOwn) this.use(t.blob, t.name); } });
   }
 
+  /** After a phone call or a lock, iOS can report a running context whose clock has stopped. Kick it. */
+  private watch() {
+    const c = this.ctx; if (!c || document.hidden) return;
+    if (c.state === 'running' && c.currentTime === this.seen) void c.suspend().then(() => c.resume()).catch(() => undefined);
+    this.seen = c.currentTime;
+  }
+  private seen = -1; private silent: HTMLAudioElement | null = null;
   private unlock() {
     if (document.hidden) return;
     if (!this.ctx) {
@@ -35,7 +49,7 @@ export class Sound {
       // play through the ring/silent switch: newer iOS by request, older iOS via a looping silent element
       const nav = navigator as Navigator & { audioSession?: { type: string } };
       if (nav.audioSession) nav.audioSession.type = 'playback'; else if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) this.silentLoop();
-      const c = this.ctx = new AC({ latencyHint: 'interactive' });
+      const c = this.ctx = new AC({ latencyHint: 'interactive' }); c.onstatechange = () => { if (!document.hidden && c.state !== 'running' && c.state !== 'closed') void c.resume().catch(() => undefined); };
       const comp = c.createDynamicsCompressor(); comp.threshold.value = -9; comp.knee.value = 8; comp.ratio.value = 7; comp.attack.value = 0.004; comp.release.value = 0.16;
       this.master = c.createGain(); this.mus = c.createGain(); this.fx = c.createGain(); this.score = c.createGain(); this.hold = c.createGain();
       this.score.connect(this.hold); this.hold.connect(this.mus); this.mus.connect(this.master); this.fx.connect(this.master); 
@@ -45,13 +59,14 @@ export class Sound {
       const s = makeSamples(c); this.music = new Music(c, this.score, s); this.music.mood.mode = this.mode; this.sfx = new Sfx(c, this.fx, s); this.apply(0);
       if (this.pending) this.attach();
     }
+    if (this.silent?.paused) void this.silent.play().catch(() => undefined);
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined);
     if (this.own?.paused && this.trackName) void this.own.play().catch(() => undefined);
   }
   private silentLoop() {
     const n = 2205, b = new Uint8Array(44 + n), d = new DataView(b.buffer), w = (o: number, s: string) => { for (let i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i); };
     w(0, 'RIFF'); d.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 22050, true); d.setUint32(28, 22050, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, 'data'); d.setUint32(40, n, true); b.fill(128, 44);
-    const a = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); a.loop = true; a.setAttribute('playsinline', ''); void a.play().catch(() => undefined);
+    const a = this.silent = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); a.loop = true; a.setAttribute('playsinline', '');
   }
 
   private apply(tc = 0.05) {
@@ -67,13 +82,19 @@ export class Sound {
     const hard = mode === 'over' || this.mode === 'over' || mode === 'run'; this.mode = mode;
     if (this.music) { this.music.mood.mode = mode; if (hard) this.music.cue(); }
   }
-  frame(v: GameView, live: boolean) {
+  /** The airdrop, `c` seconds from touchdown. Music swells and is cut by the landing, on the run's first beat. */
+  drop(c: number) {
+    this.wasDrop = true; const m = this.music?.mood; if (m) { m.drop = true; m.world = 'salt'; m.breath = false; m.boss = false; } if (this.ctx?.state === 'running') this.sfx?.drop(c);
+  }
+  private wasDrop = false;
+  frame(v: GameView, live: boolean, alarm = 0) {
     const m = this.music?.mood;
     if (m && this.mode === 'run') {
-      m.world = v.worldBlend > 0.45 ? v.nextWorld : v.world; m.boss = v.bossActive; m.breath = v.worldBlend > 0.02 && v.worldBlend < 0.6;
+      m.drop = false; m.world = v.worldBlend > 0.45 ? v.nextWorld : v.world; m.boss = v.bossActive; m.breath = v.worldBlend > 0.02 && v.worldBlend < 0.6;
       m.level = Math.min(1, 0.27 + Math.min(1, v.time / 55) * 0.25 + v.intensity * 0.5 + (v.combo - 1) * 0.035 + (v.hull === 1 ? 0.08 : 0));
     }
-    this.sfx?.drive(live && !v.over, v.speed, v.gun.firing, v.skiff.y > 0.05);
+    this.sfx?.drive(live && !v.over, v.speed, v.skiff.y > 0.05, v.lift, live && !v.over ? hum(v) : 0, alarm, 0, live && !v.over ? incoming(v) : 0);
+    if (this.wasDrop) { this.wasDrop = false; this.music?.cue(); this.sfx?.land(); }
   }
   events(e: readonly GameEvent[], v: GameView) { if (this.ctx?.state === 'running') this.sfx?.events(e, v); }
   ui(k: Parameters<Sfx['ui']>[0]) { if (this.ctx?.state === 'running') this.sfx?.ui(k); }

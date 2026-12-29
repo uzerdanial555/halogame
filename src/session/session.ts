@@ -1,9 +1,9 @@
 /** One class for solo and co-op. Solo is a session with no transport that owns both roles. */
-import type { GameEvent, GameView, LocalInput, Role, Session, SessionPhase, SessionStatus } from '../contract';
+import { INTRO_SECONDS, type GameEvent, type GameView, type LocalInput, type Role, type Session, type SessionPhase, type SessionStatus } from '../contract';
 import { PROTOCOL, type Body, type Msg } from '../net/protocol';
 import type { Transport } from '../net/transport';
 import { botDrive, botGun, emptyInput } from '../sim/bot';
-import { DT, HZ } from '../sim/constants';
+import { DT, HZ, X_MAX } from '../sim/constants';
 import { hash } from '../sim/rng';
 import { applyMsg, createSim, moveDriver, refresh, scoreOf, step, type Authority, type Driver, type SimState } from '../sim/sim';
 import { restoreSnapshot, takeSnapshot } from '../sim/snapshot';
@@ -12,8 +12,10 @@ import { createView, updateView } from '../sim/view';
 const SILENT = 3;
 const GONE = 15;
 const RESEND = 0.45;
-const DRIVE_KEYS = ['lane', 'from', 'laneT', 'buffered', 'jumpT', 'jumpBase', 'jumpBuf', 'doubled',
-  'shield', 'cooldown', 'mercy', 'hull', 'magnet', 'overdrive', 'doubleJump', 'x', 'y', 'vy'] as const;
+const DRIVE_KEYS = ['x', 'vx', 'steer', 'y', 'vy', 'jumpT', 'jumpBase', 'jumpBuf', 'doubled',
+  'shield', 'cooldown', 'mercy', 'hull', 'near', 'magnet', 'overdrive', 'doubleJump'] as const;
+/** Fastest the drawn partner truck closes a prediction error, in metres per step. */
+const EASE_STEP = 0.2;
 
 export interface SessionConfig {
   seed: number;
@@ -41,6 +43,8 @@ export class GameSession implements Session {
   private clock = 0;
   private lastHeard = 0;
   private countdown = 0;
+  private skipMine = false;
+  private skipTheirs = false;
   private resumePhase: SessionPhase = 'playing';
   private nudge = 0;
   private listeners = new Set<(s: SessionStatus) => void>();
@@ -50,6 +54,8 @@ export class GameSession implements Session {
   private timers = { drive: 0, aim: 0, state: 0, ping: 0, hello: 0 };
   private lastDriveSig = -1;
   private lastDriveTick = 0;
+  /** Gunner's phone: how far the drawn truck still is from the predicted one. */
+  private ease = 0;
   private edges = emptyInput();
   private ai = emptyInput();
   private bufA: GameEvent[] = [];
@@ -67,9 +73,9 @@ export class GameSession implements Session {
     this.status = {
       phase: solo ? 'countdown' : 'lobby', mode: solo ? 'solo' : 'coop', code: cfg.code,
       myRole: solo ? 'both' : cfg.host ? 'driver' : 'gunner', partner: null,
-      ready: false, countdown: solo ? 3 : 0, pingMs: null, error: null,
+      ready: false, countdown: solo ? INTRO_SECONDS : 0, intro: solo, pingMs: null, error: null,
     };
-    this.countdown = solo ? 3 : 0;
+    this.countdown = this.status.countdown;
     updateView(this.sim, this.view);
     this.t?.onMessage((m) => this.receive(m));
     this.watchPage();
@@ -84,7 +90,7 @@ export class GameSession implements Session {
     if (this.t) this.netTick();
 
     const e = this.edges;
-    if (input.laneDelta) e.laneDelta = input.laneDelta;
+    e.steer = input.steer;
     e.jump ||= input.jump; e.shield ||= input.shield; e.harpoon ||= input.harpoon;
     e.aimYaw = input.aimYaw; e.aimPitch = input.aimPitch; e.firing = input.firing;
 
@@ -92,8 +98,15 @@ export class GameSession implements Session {
     if (phase === 'countdown') {
       this.countdown -= real;
       const shown = Math.max(0, Math.ceil(this.countdown - 1e-6));
-      if (this.countdown <= 1e-6) { this.status.phase = 'playing'; this.status.countdown = 0; this.acc = 0; this.emit(); }
-      else if (shown !== this.status.countdown) { this.status.countdown = shown; this.emit(); }
+      const announced = Math.max(0, Math.ceil(this.status.countdown - 1e-6));
+      if (this.countdown <= 1e-6) {
+        this.status.phase = 'playing'; this.status.countdown = 0; this.status.intro = false; this.acc = 0; this.emit();
+      }
+      else {
+        // The airdrop is drawn from this number, so during it the value is continuous.
+        this.status.countdown = this.status.intro ? this.countdown : shown;
+        if (shown !== announced) this.emit();
+      }
       this.clearEdges();
     } else if (phase === 'playing') {
       this.acc = Math.min(this.acc + Math.min(real, 0.25), 0.25);
@@ -105,6 +118,7 @@ export class GameSession implements Session {
     } else this.clearEdges();
     this.flush();
     updateView(this.sim, this.view);
+    if (this.ease) this.view.skiff.x = Math.max(-X_MAX, Math.min(X_MAX, this.view.skiff.x + this.ease));
   }
 
   drainEvents(): readonly GameEvent[] {
@@ -134,8 +148,18 @@ export class GameSession implements Session {
     const p = this.status.phase;
     if (p !== 'playing' && p !== 'countdown') return;
     this.status.phase = 'paused';
+    this.status.intro = false;
     if (this.t) this.reliable({ t: 'pause' });
     this.emit();
+  }
+
+  /** Alone, cuts to the last second. With a partner, only once you have both asked. */
+  skipIntro(): void {
+    if (!this.status.intro) return;
+    if (!this.t || !this.peer) return this.cut(1);
+    if (this.skipMine) return;
+    this.skipMine = true;
+    if (this.host) this.maybeCut(); else this.reliable({ t: 'skip' });
   }
 
   resume(): void {
@@ -173,6 +197,7 @@ export class GameSession implements Session {
   close(error: SessionStatus['error']): void {
     this.status.error = error;
     this.status.phase = 'closed';
+    this.status.intro = false;
     this.t?.close();
     for (const f of this.cleanup) f();
     this.emit();
@@ -192,13 +217,19 @@ export class GameSession implements Session {
     let drive: LocalInput = this.edges, gun: LocalInput = this.edges;
     if (role === 'gunner' && a.driver) { botDrive(s, this.ai); drive = this.ai; }
     if (role === 'driver' && a.gunner) { botGun(s, this.ai); gun = this.ai; }
+    if (!a.driver) {
+      // Do not keep steering on news that has gone stale.
+      if (s.tick - this.lastDriveTick > HZ / 2) s.driver.steer = 0;
+    }
+    this.ease = Math.abs(this.ease) < 0.01 || a.driver
+      ? 0 : this.ease - Math.max(-EASE_STEP, Math.min(EASE_STEP, this.ease * 0.18));
     step(s, drive, gun, a);
     if (s.over && a.driver) this.finish(true);
   }
 
   private clearEdges(): void {
     const e = this.edges;
-    e.laneDelta = 0; e.jump = e.shield = e.harpoon = false;
+    e.jump = e.shield = e.harpoon = false;
   }
 
   private finish(announce: boolean): void {
@@ -217,15 +248,43 @@ export class GameSession implements Session {
     this.sim = createSim(seed, { solo: !this.t });
     events.length = 0;
     this.sim.events = events;
-    this.lastDriveTick = 0; this.lastDriveSig = -1; this.nudge = 0; this.acc = 0;
+    this.lastDriveTick = 0; this.lastDriveSig = -1; this.nudge = 0; this.acc = 0; this.ease = 0;
     this.pending.clear();
+    this.status.intro = false;
   }
 
+  /** The short countdown used by rematch, resume and rejoin. */
   private startCountdown(): void {
     this.status.phase = 'countdown';
+    this.status.intro = false;
     this.countdown = 3;
     this.status.countdown = 3;
     this.emit();
+  }
+
+  /** The airdrop before a fresh game. `late` is how long ago the other phone began it. */
+  private startIntro(late: number): void {
+    this.skipMine = this.skipTheirs = false;
+    this.status.phase = 'countdown';
+    this.status.intro = true;
+    this.countdown = INTRO_SECONDS - late;
+    this.status.countdown = this.countdown;
+    this.emit();
+  }
+
+  private cut(left: number): void {
+    if (!this.status.intro || this.countdown <= left) return;
+    this.countdown = this.status.countdown = left;
+    this.emit();
+  }
+
+  private oneWay(): number { return (this.status.pingMs ?? 0) / 2000; }
+
+  /** Host: once both have asked, give the message time to arrive so both land together. */
+  private maybeCut(): void {
+    if (!this.status.intro || !this.skipMine || !this.skipTheirs || this.countdown <= 1) return;
+    this.reliable({ t: 'cut', left: 1 });
+    this.cut(1 + this.oneWay());
   }
 
   private applyRole(role: Role): void {
@@ -239,7 +298,7 @@ export class GameSession implements Session {
     const role = this.status.myRole as Role;
     this.newGame(this.game + 1, this.seed);
     this.reliable({ t: 'start', game: this.game, seed: this.seed, hostRole: role });
-    this.startCountdown();
+    this.startIntro(0);
   }
 
   // ------------------------------------------------------------ network
@@ -281,6 +340,7 @@ export class GameSession implements Session {
     else if (quiet > SILENT && st.phase !== 'reconnecting') {
       this.resumePhase = st.phase;
       st.phase = 'reconnecting';
+      st.intro = false;
       if (st.partner) st.partner.connected = false;
       this.emit();
     }
@@ -290,16 +350,17 @@ export class GameSession implements Session {
     if (role === 'driver') {
       const d = s.driver;
       // A number, not a string: this runs every frame.
-      const sig = (s.kills * 1024 + s.combo * 64 + d.hull * 16) + (d.lane + 1) * 4 + (d.jumpT === 0 ? 2 : 0) + (d.shield > 0 ? 1 : 0);
+      const sig = (s.kills * 1024 + s.combo * 64 + d.hull * 16) + (Math.round(d.steer * 2) + 2) * 4 + (d.jumpT === 0 ? 2 : 0) + (d.shield > 0 ? 1 : 0);
       if (now >= this.timers.drive || sig !== this.lastDriveSig) {
-        this.timers.drive = now + 0.2; this.lastDriveSig = sig;
+        this.timers.drive = now + 0.1; this.lastDriveSig = sig;
         this.send({ t: 'drive', tick: s.tick, d: DRIVE_KEYS.map((k) => +d[k]), bonus: s.bonus, combo: s.combo, comboT: s.comboT, kills: s.kills });
       }
     } else if (role === 'gunner' && now >= this.timers.aim) {
       this.timers.aim = now + 0.1;
       const g = s.gun, dmg: number[] = [];
       for (const e of s.enemies) if (e.hp < e.maxHp) dmg.push(e.id, e.maxHp - e.hp);
-      this.send({ t: 'aim', yaw: g.yaw, pitch: g.pitch, firing: g.firing, heat: g.heat, lockout: g.lockout, cores: g.cores, harpoons: g.harpoons, dmg });
+      for (const r of s.rockets) { const n = s.damage.get(r.id); if (n) dmg.push(r.id, n); }
+      this.send({ t: 'aim', yaw: g.yaw, pitch: g.pitch, firing: g.firing, heat: g.heat, cores: g.cores, harpoons: g.harpoons, dmg });
     }
     if (this.host && now >= this.timers.state) {
       this.timers.state = now + 1;
@@ -313,14 +374,17 @@ export class GameSession implements Session {
     this.peer = null;
     this.host = true;
     this.pending.clear();
-    const was = st.phase === 'reconnecting' ? this.resumePhase : st.phase;
+    const silent = st.phase === 'reconnecting';
+    const was = silent ? this.resumePhase : st.phase;
     if (was === 'lobby') {
       st.partner = null;
       st.phase = 'lobby';
     } else {
       st.partner = { role: other(st.myRole as Role), ready: false, connected: false, aiCovering: true };
       st.phase = was;
-      if (was === 'countdown') this.countdown = Math.max(this.countdown, 0.1);
+      // Silence ends any airdrop; a goodbye lets it play on, skipped if we had asked.
+      if (silent && was === 'countdown') this.startCountdown();
+      else if (this.skipMine) this.cut(1);
     }
     st.pingMs = null;
     this.emit();
@@ -381,7 +445,7 @@ export class GameSession implements Session {
     if (st.phase === 'reconnecting') {
       if (st.partner) st.partner.connected = true;
       st.phase = this.resumePhase;
-      if (st.phase === 'playing') this.startCountdown(); else this.emit();
+      if (st.phase === 'playing' || st.phase === 'countdown') this.startCountdown(); else this.emit();
     }
     if (m.seq !== undefined) {
       this.send({ t: 'ack', n: m.seq });
@@ -421,7 +485,8 @@ export class GameSession implements Session {
       case 'start':
         this.newGame(m.game, m.seed);
         this.applyRole(other(m.hostRole));
-        this.startCountdown();
+        this.startIntro(this.oneWay());
+        if (typeof document !== 'undefined' && document.hidden) this.pause();
         break;
       case 'rematch':
         // If both ask at once, the host's choice of roles wins.
@@ -430,8 +495,12 @@ export class GameSession implements Session {
         this.applyRole(m.role);
         this.startCountdown();
         break;
+      case 'skip':
+        if (!stale) { this.skipTheirs = true; this.maybeCut(); }
+        break;
+      case 'cut': if (!stale) this.cut(m.left); break;
       case 'pause':
-        if (!stale && (st.phase === 'playing' || st.phase === 'countdown')) { st.phase = 'paused'; this.emit(); }
+        if (!stale && (st.phase === 'playing' || st.phase === 'countdown')) { st.phase = 'paused'; st.intro = false; this.emit(); }
         break;
       case 'resume': if (!stale && st.phase === 'paused') this.startCountdown(); break;
       case 'bye':
@@ -459,7 +528,7 @@ export class GameSession implements Session {
       case 'aim':
         if (!stale && st.myRole === 'driver') {
           const g = s.gun;
-          g.yaw = m.yaw; g.pitch = m.pitch; g.firing = m.firing; g.heat = m.heat; g.lockout = m.lockout;
+          g.yaw = m.yaw; g.pitch = m.pitch; g.firing = m.firing; g.heat = m.heat;
           g.cores = m.cores; g.harpoons = m.harpoons;
           for (let i = 0; i < m.dmg.length; i += 2) {
             if (m.dmg[i + 1] > (s.damage.get(m.dmg[i]) ?? 0)) { s.damage.set(m.dmg[i], m.dmg[i + 1]); s.hurtAt.set(m.dmg[i], s.tick); }
@@ -479,13 +548,17 @@ export class GameSession implements Session {
   private applyDrive(m: Extract<Msg, { t: 'drive' }>): void {
     const s = this.sim, d = s.driver;
     this.lastDriveTick = m.tick;
-    const lane = d.lane, jumping = d.jumpT >= 0, shielded = d.shield > 0;
+    const shown = d.x + this.ease, lean = d.swerve, jumping = d.jumpT >= 0, shielded = d.shield > 0;
     const w = d as unknown as Record<keyof Driver, number | boolean>;
     DRIVE_KEYS.forEach((k, i) => { w[k] = k === 'doubled' ? !!m.d[i] : m.d[i]; });
     const events = s.events, mark = events.length;
     for (let i = Math.min(30, s.tick - m.tick); i > 0; i--) moveDriver(s, d, null);
     events.length = mark;
-    if (d.lane !== lane) events.push({ type: 'laneChange', dir: d.lane > lane ? 1 : -1 });
+    const now = d.vx > 6 ? 1 : d.vx < -6 ? -1 : 0;
+    if (now && now !== lean) events.push({ type: 'swerve', dir: now });
+    d.swerve = now;
+    // Never snap: the road is narrow enough to glide over any error.
+    this.ease = shown - d.x;
     if (!jumping && d.jumpT >= 0) events.push({ type: 'jump' });
     if (jumping && d.jumpT < 0) events.push({ type: 'land' });
     if (shielded !== d.shield > 0) events.push({ type: d.shield > 0 ? 'shieldOn' : 'shieldOff' });

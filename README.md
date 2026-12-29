@@ -1,6 +1,6 @@
 # Saltrunner
 
-A co-op endless runner across a sea that dried out. Juno drives a patched-up open-top 4x4, Bram stands in the back on the machine gun, and the scrap machines want the lot for parts. Both are desert-patrol troopers. Play solo with both thumbs, or share a room code and take a seat each. Landscape phones first; keyboard and mouse work too.
+A co-op endless runner across a sea that dried out. Two desert-patrol troopers hold the road: Juno drives an open-top field truck, Bram stands in the back on the machine gun. Against them are the Hollow, mineral life from under the old seabed. A run opens with an airdrop and goes through Dry Harbour, Canyon Outpost, a stretch slung under a helicopter, Blackout Base and Scrap Front. Play solo with both thumbs, or share a room code and take a seat each. Landscape phones first; keyboard and mouse work too.
 
 ## Run it
 
@@ -18,14 +18,16 @@ Solo needs nothing else. Rooms need a Supabase project: copy `.env.example` to `
 
 | | Touch, solo | Touch, co-op | Keyboard and mouse |
 |---|---|---|---|
-| Change lane | flick left thumb sideways, hold to repeat | driver swipes anywhere | A / D or arrows |
-| Jump | flick left thumb up | swipe up | W, Up or Space |
-| Shield | button by the left thumb | driver's big button | Shift |
-| Aim and fire | hold and drag right thumb | gunner drags anywhere | mouse, hold to fire |
-| Harpoon | button by the right thumb | gunner's big button | right click or E |
+| Steer | left stick, anywhere on the left half | driver's stick, anywhere | hold A / D or arrows |
+| Jump | flick the left stick up | flick up | W, Up or Space |
+| Shield | button above the left stick | driver's button | Shift |
+| Aim and fire | hold the right stick | gunner's stick, anywhere | mouse, hold to fire |
+| Rocket | button above the right stick | gunner's button | right click or E |
 | Pause | top right | top right | Esc |
 
-Scuttlers can be jumped. Rollers and Haulers can't, and a shield won't stop them.
+Settings has one feel control, Off, Light or Full. Where the browser can vibrate the phone it sets how strongly the gun and the road come through (`src/input/haptics.ts`). iPhone browsers can't, so there it sets how hard shots, bumps and hits knock the picture. Your aim is never moved by it. It starts at Light alone, Full with a partner, and Off if the device asks for reduced motion.
+
+What the shapes mean, in every world: a pale top line can be jumped, hazard stripes mean go round, stencilled crates break against a shield. Jump when the road splits; a shield won't help over lava. Skitters are low enough to jump. Grinders and Bulwarks aren't, and a shield won't stop them. Gunships mark a strip of road before their laser fires down it. Enemy rockets land in a red and white ring: steer clear of it, or shoot them down.
 
 ## Layout
 

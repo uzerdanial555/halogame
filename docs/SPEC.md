@@ -19,6 +19,7 @@ Everything is original: names, vehicle, armour, enemies, ships, scenery, HUD, fo
 - Driver near-misses cool the gun. Power-ups: core magnet 8 s, overdrive fire 6 s, double jump 10 s, instant shield, repair (max one per 45 s).
 - Score 10/m, ground 50, air 100, boss 1000; combo to x5, 4 s decay, resets on hull hit.
 - Obstacles: low (jump), tall (change lane), crate wall (smash or avoid).
+- Chasm: an earthquake splits the road, lava below. One, two or three lanes wide (three = must jump). From 45 s, never in the first run hints, a gate, or within 2 rows of another chasm; about one every 14 s early, one every 8 s late. Warning (rumble, cracks) at least 1.8 s before the near edge; fully open at least 1.0 s before. Length = speed x 0.32 s, so one normal jump clears it with margin. The shield does not help. Driving in costs one hull pip (once per group), the lava blast throws the truck out the far side, mercy applies. Ground enemies never stand in one; they stop or leap. The next row must be reachable from a landing. The fairness solver must cover it.
 - Kite-Jaw shot: ship glows, lane decal fills, impact; lane locked at decal start, never homing.
 
 | Time s | Speed | Row gap s | Ground /10 s | Kites | Warning s |
@@ -31,6 +32,11 @@ Everything is original: names, vehicle, armour, enemies, ships, scenery, HUD, fo
 Interpolate smoothly. Solo: 60% enemy density, strong aim assist (~10 deg cone, sticky, leads targets). Co-op: ~4 deg.
 
 FAIRNESS: every row leaves a path reachable by lane change or jump from every lane that was itself reachable, counting obstacles, ground enemies AND shots, without needing the shield or a kill. Prove with a seeded solver test over many seeds at top speed.
+
+SKY WORLD ('sky', third in the order: salt, fungal, sky, glass, mills): in the gate before it a friendly helicopter hooks the 4x4 with ropes and lifts it off (event hookOn, lift 0 -> 1). For the world's length it hangs in the air, still in three lanes at the same speed. Left/right swings it across, jump becomes a hoist (same timing and rules); shield, gun and harpoon are unchanged. No chasms, haulers or ground enemies: scuttlers and rollers spawn with air = true as flying alien craft (same rules), and gunship numbers rise 50%. Obstacles spawn with air = true: low = hoist over, tall = swing around, crate = smash or avoid. Sway is visual only; hits use the lane position.
+EXIT: in the gate out, the helicopter is shot down (heliDown), spins and drops, the ropes snap, and the 4x4 falls and crash-lands on the road of the next world (crashLand, lift 1 -> 0). This is scripted: it costs no hull, and nothing dangerous can reach the player while lift is between 0 and 1 or for 1.5 s after landing.
+
+INTRO: every fresh game opens with an 8 s airdrop during 'countdown' (status.intro true): the 4x4 rolls off the rear ramp of a transport plane, falls, parachutes open, it slams onto the road and the run starts. The sim clock starts at 0 on landing, so nothing is simulated during it. Skippable. "Run again" and resuming use the normal 3 s countdown.
 
 ## Controls
 Solo: left floating stick (flick sideways = lane, flick up = jump; holding repeats lane change after 300 ms), right floating stick = aim + auto-fire; SHIELD inside left thumb, HARPOON inside right thumb.
@@ -47,3 +53,10 @@ Keyboard/mouse: A/D/arrows, W/Space jump, Shift shield; mouse aim, hold to fire,
 Rendering: instancing + pools, < 80 draw calls, < 180k tris, DPR cap 2.5, effects cut before resolution, floor 1.5, recovers, no per-frame allocation. Blob shadows. Camera behind and above the 4x4, slight sway, FOV kick with speed, shake on hits (respect prefers-reduced-motion).
 Audio: WebAudio only. Original driving loop at ~138 BPM: hand drums + taiko-like hits, plucked ostinato, reed-organ drone, soaring lead; layers join with intensity; a new key/mode per world; boss variation; SFX for everything. Unlock on first tap; resume after interruption; music + SFX volume, mute.
 UI: title, Solo / Create room / Join room, lobby (big code, Share link `?room=CODE`, role pick + swap, ready), HUD, pause, game over (score, best, retry, swap roles), rotate-phone overlay in portrait, safe-area insets, 44 px targets, first-run ghost-thumb hints. Wake lock while playing. PWA: installable, icons (generated), offline solo, update prompt in menus only.
+
+## Revision 3 (overrides anything above that disagrees)
+FREE STEERING: no lanes. The truck uses the full 12 m road (contract ROAD_HALF, TRUCK_HALF_WIDTH). Analogue steer; about 13 m/s top sideways speed, reached in ~0.18 s, quick self-centring of the body but not of position; soft shoulder at the edges, never a hit. Reduced (not zero) steering while airborne. Obstacles have any x and width; gaps vary; the safe route weaves. Enemies, pickups, beams and chasms use x and width too. "Lane" anywhere above now means a strip of road.
+FAIRNESS: every stretch has a drivable route for a truck of real width with 0.35 m to spare each side, reachable with the steering limits above plus 0.25 s reaction, counting beams, rockets, enemies and jumps, with no shield and no kills. The solver searches continuous x (fine grid) and time.
+GUN: never overheats, fires as long as it is held. Near misses no longer cool it: three near misses in a row give 1 core. Rebalance enemy health and numbers so constant fire stays satisfying, not trivial.
+ENEMY ROCKETS: from 60 s, fired by Rotor Hounds, Bulwarks and the boss. Fixed target x, no homing, slower than beams, visible the whole way, a red-white ground ring where it will land for at least 1.5 s. Blast radius ~1.6 m. Steer clear, or the gunner shoots it down (2 hits), or the shield absorbs it. One hull pip. Never timed with a beam or chasm to leave no way out.
+TOUCH: two visible thumb sticks. Left = drive (steer; flick up = jump). Right = aim, firing the whole time it is held. They sit where thumbs naturally rest and re-centre under the thumb wherever it lands on that half. SHIELD and ROCKET are smaller labelled buttons just above each stick. Co-op: each player gets one large stick usable from either half, plus their one button. Keyboard: hold A/D to steer.

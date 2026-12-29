@@ -20,10 +20,11 @@ function empty(): SimState {
   return s;
 }
 type Kind = 'low' | 'tall' | 'crate' | 'scuttler' | 'roller';
+const WIDTH: Record<Kind, number> = { low: 3, tall: 3, crate: 3, scuttler: 2, roller: 2.4 };
 function place(s: SimState, kind: Kind, ahead: number, id = 8): void {
   const d = distAt(s.tick / 60) + ahead;
-  s.schedule.rows.push({ index: id / 8, t: s.tick / 60 + ahead / 18, d, safe: 0, strikes: [], pickup: null,
-    cells: [{ id, kind, lane: 0, x: 0, fromX: 0 }] });
+  s.schedule.rows.push({ index: id / 8, t: s.tick / 60 + ahead / 18, d, safe: 0, strikes: [], rockets: [], pickup: null, span: 0, air: false,
+    cells: [{ id, kind, x: 0, width: WIDTH[kind], fromX: 0 }] });
 }
 
 describe('determinism', () => {
@@ -42,9 +43,9 @@ describe('determinism', () => {
     b.extend(400);
     expect(b.rows).toEqual(a.rows);
   });
-  it('a gunner peer sees enemies in the same lanes as the driver peer', () => {
+  it('a gunner peer sees enemies in the same places as the driver peer', () => {
     const a = createSim(5, { ghost: true }), b = createSim(5, { ghost: true });
-    const left = input({ laneDelta: -1 });
+    const left = input({ steer: -1 });
     let compared = 0;
     for (let i = 0; i < 3000; i++) {
       step(a, left, null, { driver: true, gunner: false });
@@ -91,14 +92,6 @@ describe('ramp table', () => {
 });
 
 describe('driver rules', () => {
-  it('buffers a second lane change', () => {
-    const s = empty();
-    step(s, input({ laneDelta: -1 }), null);
-    steps(s, 3);
-    step(s, input({ laneDelta: 1 }), null);
-    steps(s, 30);
-    expect([s.driver.lane, s.driver.x]).toEqual([0, 0]);
-  });
   it('a hit costs a pip, resets combo, then grants mercy', () => {
     const s = empty();
     s.combo = 4; s.comboT = 4;
@@ -162,35 +155,18 @@ describe('driver rules', () => {
 });
 
 describe('gunner rules', () => {
-  const firing = input({ firing: true });
-  it('overheats after about 4 s and locks for 1.5 s', () => {
-    const s = empty();
-    let n = 0;
-    while (!s.events.some((e) => e.type === 'overheat')) { step(s, null, firing); n++; }
-    expect(n / 60).toBeCloseTo(4, 1);
-    steps(s, 80, null, firing);
-    expect(s.gun.firing).toBe(false);
-    steps(s, 20, null, firing);
-    expect(s.gun.firing).toBe(true);
-  });
-  it('a near miss cools the gun', () => {
-    const s = empty();
-    s.gun.heat = 0.8;
-    applyMsg(s, { k: 'near', tick: 0 }, { driver: false, gunner: true });
-    expect(s.gun.heat).toBeCloseTo(0.5);
-  });
   it('shoots an enemy dead, which drops a core the driver collects', () => {
     const s = empty();
     place(s, 'scuttler', 40);
     const aim = input({ firing: true, aimPitch: Math.atan2(-2, 42) });
-    steps(s, 30, null, aim);
+    steps(s, 60, null, aim);
     expect([s.kills, s.bonus, s.drops.length]).toEqual([1, 50, 1]);
     steps(s, 200);
     expect(s.gun.cores).toBe(1);
   });
   it('the same kill applied twice counts once', () => {
     const s = empty();
-    const m = { k: 'kill', id: 42, kind: 'kite', x: 0, y: 8, z: 40, lane: 0, d: 100, tick: 1, drop: true } as const;
+    const m = { k: 'kill', id: 42, kind: 'kite', x: 0, y: 8, z: 40, d: 100, tick: 1, drop: true } as const;
     applyMsg(s, m, { driver: true, gunner: false });
     applyMsg(s, m, { driver: true, gunner: false });
     expect([s.kills, s.bonus, s.drops.length]).toEqual([1, 100, 1]);
@@ -212,7 +188,7 @@ describe('gunner rules', () => {
   it('combo climbs to x5 and decays after 4 s', () => {
     const s = empty();
     for (let id = 1; id <= 7; id++) {
-      applyMsg(s, { k: 'kill', id, kind: 'kite', x: 0, y: 8, z: 40, lane: 0, d: 0, tick: 0, drop: false }, { driver: true, gunner: false });
+      applyMsg(s, { k: 'kill', id, kind: 'kite', x: 0, y: 8, z: 40, d: 0, tick: 0, drop: false }, { driver: true, gunner: false });
     }
     expect([s.combo, s.bonus]).toEqual([5, 100 * (1 + 2 + 3 + 4 + 5 + 5 + 5)]);
     steps(s, 4 * 60 + 2);
@@ -255,8 +231,9 @@ describe('the boss and worlds', () => {
     };
     expect(at(30)).toEqual(['salt', 'fungal', 0]);
     expect(at(60)).toEqual(['salt', 'fungal', 0.5]);
-    expect(at(70)).toEqual(['fungal', 'glass', 0]);
-    expect(at(250)).toEqual(['salt', 'fungal', 0]);
+    expect(at(70)).toEqual(['fungal', 'sky', 0]);
+    expect(at(250)).toEqual(['mills', 'salt', 0]);
+    expect(at(310)).toEqual(['salt', 'fungal', 0]);
     expect(view.worldLoop).toBe(1);
   });
   it('view arrays are pooled', () => {

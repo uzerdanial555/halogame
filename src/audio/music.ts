@@ -9,7 +9,7 @@ import { PLUCK_BASE, type Samples } from './samples';
  * not the tonic, so the tune always seems to be leaning forward.
  */
 export type Mode = 'title' | 'run' | 'over' | 'off';
-export interface Mood { mode: Mode; world: WorldId; level: number; boss: boolean; breath: boolean }
+export interface Mood { mode: Mode; world: WorldId; level: number; boss: boolean; breath: boolean; /** airdrop: only a rising swell, cut off at touchdown */ drop: boolean }
 
 const BPM = 138, STEP = 60 / BPM / 4;
 /** scale degree (1..7, +7 per octave), length in 16ths; 0 = rest */
@@ -31,13 +31,14 @@ const DORIAN = [0, 2, 3, 5, 7, 9, 10], AEOLIAN = [0, 2, 3, 5, 7, 8, 10], AMBER =
 const SCORES: Record<WorldId, Score> = {
   salt: { root: 50, scale: DORIAN, pluck: [0, 2, 3, 0, 2, 3, 0, 2, 4, 0, 2, 3, 0, 3, 2, 3], bow: [0, -1, 0, 1, 0, -1, 0, 2, 0, -1, 0, 1, 2, -1, 1, -1], accent: [0, 3, 6, 9, 12, 14], hand: 'D..tD.t.S..tD.tt', tone: 1500, swell: 1 },
   fungal: { root: 45, scale: AMBER, pluck: [0, -1, 3, 2, -1, 4, -1, 3, 0, -1, 3, -1, 2, 5, -1, 4], bow: [0, 0, -1, 1, 1, -1, 0, 0, -1, 2, 2, -1, 1, -1, 0, -1], accent: [0, 5, 10], hand: 'D.t.tS..D.tt.S.t', tone: 1150, swell: 0.9 },
+  sky: { root: 55, scale: [0, 2, 4, 6, 7, 9, 11], pluck: [0, 3, 4, 5, 3, 4, 5, 6, 4, 5, 3, 4, 2, 3, 4, 5], bow: [0, -1, 1, -1, 0, -1, 2, -1, 0, -1, 1, -1, 2, -1, 3, -1], accent: [0, 6, 10], hand: 'D...t...S.t.D.t.', tone: 2000, swell: 1.25 },
   glass: { root: 49, scale: AEOLIAN, pluck: [5, 4, 3, 2, 5, 4, 3, 2, 6, 4, 3, 2, 5, 4, 2, 3], bow: [0, -1, -1, 0, -1, -1, 0, -1, 1, -1, -1, 1, -1, -1, 2, -1], accent: [0, 4, 8, 12], hand: 'D...S..tD..tS...', tone: 1900, swell: 1.1 },
   mills: { root: 52, scale: BRIGHT, pluck: [0, 0, 3, 0, 2, 0, 3, 0, 0, 4, 0, 3, 0, 2, 3, 4], bow: [0, 0, 1, 0, 0, 2, 0, 0, 1, 0, 0, 2, 0, 1, 2, 1], accent: [0, 3, 6, 8, 11, 14], hand: 'D.tSD.tSDttSD.St', tone: 1650, swell: 1 },
 };
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class Music {
-  mood: Mood = { mode: 'title', world: 'salt', level: 0.3, boss: false, breath: false };
+  mood: Mood = { mode: 'title', world: 'salt', level: 0.3, boss: false, breath: false, drop: false };
   private now: Mood = { ...this.mood }; private next = 0; private step = 0; private bar = 0; private started = false;
   private drums: GainNode; private low: GainNode; private strings: GainNode; private wind: GainNode; private lead: GainNode; private organ: PeriodicWave; private reed: PeriodicWave; private duck: GainNode;
 
@@ -79,6 +80,10 @@ export class Music {
     const tone = (deg: number, oct = 0) => { const d = deg - 1, o = Math.floor(d / 7); return root + scale[((d % 7) + 7) % 7]! + 12 * (o + oct); };
     const chord = (k: number, oct = 0) => tone(ch + [0, 2, 4, 7, 9, 11, 14][k]!, oct - (ch > 4 ? 1 : 0));
 
+    if (this.mood.drop) { // the airdrop: drone, a slow climb on the brass, drums only at the very end
+      const k = this.bar; if (i === 0) { this.pad(t, [tone(1, -1), tone(5, -1), ...(k > 1 ? [tone(8, -1)] : [])], STEP * 16, 0.4 + k * 0.05, 420 + k * 180); this.hit(this.s.boom, t, 0.45 + k * 0.08, this.low); }
+      if (i === 0 && k % 2 === 1) this.brass(t, [tone(1, -1), tone(5, -1), tone(8, -1)], STEP * 15, 0.3 + k * 0.08); if (k >= 1 && i % 4 === 0) this.string(t, tone([1, 5, 8, 9][(i >> 2) % 4]!), 0.4 + k * 0.08); if (k >= 3 && i % 2 === 0) this.hit(this.s.taiko, t, 0.2 + i * 0.03, this.low, 1.1); return;
+    }
     if (m.breath) { // inside the lock: air, one held chord, a drum roll rising to the next world
       if (i === 0) { this.pad(t, [tone(1, -1), tone(5, -1), tone(8, 0)], STEP * 16, 0.5, 700); this.hit(this.s.boom, t, 0.55, this.low); }
       if (i === 0) this.hit(this.s.roll, t, 0.42, this.drums);

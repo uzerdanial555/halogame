@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { GLSL_COMMON, makeMaterial, Pool, U } from './material';
-import { bitEmber, bitGear, bitLeg, bitPlank, bitPlate, bitWing } from './foeModels';
+import { bitEmber, bitPanel, bitPlank, bitRotor, bitShard, bitSlab, bitTar } from './alienModels';
 import { Kit } from './build';
 
 /** Sprite outlines, all drawn in the shader. FLAT_* lie on the ground. */
-export const S = { glow: 0, puff: 1, ring: 2, chevron: 3, star: 4, bracket: 5, streak: 6, shard: 7, flatRing: 8, flatGlow: 9 } as const;
+export const S = { glow: 0, puff: 1, ring: 2, chevron: 3, star: 4, bracket: 5, streak: 6, shard: 7, flatRing: 8, flatGlow: 9, flatChevron: 10, /** billowing dust: soft, lit from above, fades into whatever it touches */ dust: 11, /** searchlight shaft, narrow end first */ beam: 12, /** where a rocket will land: red and white, flat on the road */ target: 13 } as const;
 export type Shape = (typeof S)[keyof typeof S];
-export const BIT = { plate: 0, leg: 1, wing: 2, gear: 3, plank: 4, ember: 5 } as const;
+export const BIT = { plate: 0, leg: 1, wing: 2, gear: 3, plank: 4, ember: 5, tar: 6 } as const;
 export type Bit = (typeof BIT)[keyof typeof BIT];
 
-const MAX = 720, F = 22, BITS = 84, G = 17, TRACERS = 26;
+const MAX = 960, F = 22, BITS = 84, G = 17, TRACERS = 26;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Pooled particles, wreckage, tracers, ground decals and blob shadows. Positions are in three.js space. */
@@ -24,7 +24,7 @@ export class Fx {
   private bits: Pool[]; private b = new Float32Array(BITS * G); private bHead = 0;
   private tr = new Float32Array(TRACERS * 10); private trHead = 0; private tracers: Pool;
   readonly shadows: Pool; readonly strikes: Pool;
-  private live = 520;
+  private live = 620;
 
   constructor() {
     const g = this.geo = new THREE.InstancedBufferGeometry();
@@ -36,24 +36,27 @@ export class Fx {
       uniforms: { ...U }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       vertexShader: /* glsl */ `${GLSL_COMMON}
-      attribute vec4 iPos, iCol, iMisc; varying vec2 vQ; varying vec4 vC; varying vec2 vM;
+      attribute vec4 iPos, iCol, iMisc; varying vec2 vQ; varying vec4 vC; varying vec2 vM; varying float vG;
       void main(){
         vQ = position.xy; vC = iCol; vM = vec2(iMisc.x, iMisc.w);
         float s = sin(iMisc.y), c = cos(iMisc.y); vec2 o = position.xy * vec2(iMisc.z, 1.0) * iPos.w; o = vec2(c * o.x - s * o.y, s * o.x + c * o.y);
         vec3 w = iPos.xyz; vec4 mv;
-        if (iMisc.x > 7.5) mv = viewMatrix * vec4(bend(w + vec3(o.x, 0.0, o.y)), 1.0);
+        if ((iMisc.x > 7.5 && iMisc.x < 10.5) || iMisc.x > 12.5) mv = viewMatrix * vec4(bend(w + vec3(o.x, 0.0, o.y)), 1.0);
         else { mv = viewMatrix * vec4(bend(w), 1.0); mv.xy += o; mv.z += min(iPos.w * 0.5, 0.6); }
-        vC.a *= (1.0 - 0.75 * fogAmt(-mv.z)) * smoothstep(0.6, 3.0, -mv.z);
+        vC.a *= (1.0 - 0.75 * fogAmt(-mv.z)) * smoothstep(0.6, 3.0, -mv.z); vG = w.y + o.y * 0.85;
         gl_Position = projectionMatrix * mv;
       }`,
       fragmentShader: /* glsl */ `${GLSL_COMMON}
-      varying vec2 vQ; varying vec4 vC; varying vec2 vM;
+      varying vec2 vQ; varying vec4 vC; varying vec2 vM; varying float vG;
       void main(){
         int k = int(vM.x + 0.5); float r = length(vQ), a = 0.0, w = max(fwidth(vQ.x), fwidth(vQ.y)) * 1.2 + 0.001; vec3 c = vC.rgb;
         if (k == 0 || k == 9) { a = max(0.0, 1.0 - r); a = a * a * (1.0 + 1.6 * a * a); c += vec3(0.5) * smoothstep(0.6, 1.0, 1.0 - r); }
         else if (k == 1) { float n = texture2D(uNoise, vQ * 0.21 + vC.rg * 3.0 + vC.a * 0.25).b; a = smoothstep(1.0, 0.25, r + (n - 0.5) * 1.1); c *= 0.8 + 0.4 * n + 0.15 * vQ.y; }
-        else if (k == 2 || k == 8) { a = smoothstep(0.62, 0.9, r) * (1.0 - smoothstep(0.92, 1.0, r)); a += 0.18 * smoothstep(0.2, 0.9, r) * step(r, 0.92); }
-        else if (k == 3) { float y = vQ.y + abs(vQ.x) * 0.85; a = (smoothstep(-w, w, y - 0.05) * smoothstep(-w, w, 0.5 - y) + smoothstep(-w, w, y + 0.75) * smoothstep(-w, w, -0.32 - y)) * smoothstep(-w, w, 0.86 - abs(vQ.x)); }
+        else if (k == 2 || k == 8) { a = smoothstep(0.62, 0.9, r) * (1.0 - smoothstep(0.92, 1.0, r)); a *= 0.25 + 0.75 * smoothstep(0.36, 0.6, texture2D(uNoise, normalize(vQ + 1e-4) * 0.34 + vC.gb).b); a += 0.05 * smoothstep(0.4, 0.9, r) * step(r, 0.92); }
+        else if (k == 11) { float n = texture2D(uNoise, vQ * 0.17 + vC.rg * 5.0 + vC.a * 0.15).b, m = texture2D(uNoise, vQ * 0.36 - vC.gb * 3.0).b; a = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.9 + (m - 0.5) * 0.4); a *= a * smoothstep(-0.35, 0.55, vG); c *= mix(uAmbHi, uKey, 0.6) * (0.72 + 0.36 * n + 0.2 * vQ.y); }
+        else if (k == 13) { float seg = step(0.5, fract(atan(vQ.y, vQ.x) * 1.9099)), rw = fwidth(r) + 0.001; c = mix(vec3(1.0, 0.97, 0.92), vC.rgb, seg); a = smoothstep(0.72 - rw, 0.72 + rw, r) * (1.0 - smoothstep(0.98 - rw, 1.0, r)) + 0.26 * step(r, 0.72) + (1.0 - smoothstep(0.05, 0.05 + rw, abs(min(abs(vQ.x), abs(vQ.y))))) * step(r, 0.34) * 0.8; c = r < 0.72 ? vC.rgb : c; }
+        else if (k == 12) { float u = vQ.x * 0.5 + 0.5, h = mix(0.12, 1.0, u); a = (1.0 - smoothstep(0.2, 1.0, abs(vQ.y) / h)) * (1.0 - u) * smoothstep(0.0, 0.03, u); a *= 0.8 + 0.4 * texture2D(uNoise, vQ * vec2(0.3, 0.1) + uTime * 0.02).b; }
+        else if (k == 3 || k == 10) { float y = vQ.y + abs(vQ.x) * 0.85; a = (smoothstep(-w, w, y - 0.05) * smoothstep(-w, w, 0.5 - y) + smoothstep(-w, w, y + 0.75) * smoothstep(-w, w, -0.32 - y)) * smoothstep(-w, w, 0.86 - abs(vQ.x)); }
         else if (k == 4) { vec2 q = abs(vQ); a = clamp(0.06 / (q.x * q.y * 9.0 + 0.03) - 0.25, 0.0, 1.0) * (1.0 - smoothstep(0.3, 1.0, r)); c += 0.4 * (1.0 - r); }
         else if (k == 5) { float d = abs(vQ.x) + abs(vQ.y); a = smoothstep(0.76 - w, 0.78 + w, d) * (1.0 - smoothstep(0.97 - w * 2.0, 0.99, d)) * step(0.26, min(abs(vQ.x), abs(vQ.y)) + step(0.62, abs(vQ.y))); }
         else if (k == 6) { a = (1.0 - smoothstep(0.1, 1.0, abs(vQ.y))) * smoothstep(-1.0, 0.7, vQ.x) * (1.0 - smoothstep(0.85, 1.0, vQ.x)); c += 0.35 * smoothstep(0.2, 0.9, vQ.x); }
@@ -65,7 +68,7 @@ export class Fx {
     this.sprites.frustumCulled = false; this.sprites.renderOrder = 8;
 
     const mat = makeMaterial({ rim: 0.7 });
-    this.bits = [bitPlate(), bitLeg(), bitWing(), bitGear(), bitPlank(), bitEmber()].map((x) => new Pool(x, mat, 40));
+    this.bits = [bitSlab(), bitShard(), bitPanel(), bitRotor(), bitPlank(), bitEmber(), bitTar()].map((x) => new Pool(x, mat, 36));
     this.tracers = new Pool(new Kit(9).box(0.09, 0.09, 1, 0xfff0b8, { p: [0, 0, 0.5], glow: 1, jitter: 0 }).box(0.2, 0.05, 0.8, 0xffb03a, { p: [0, 0, 0.42], glow: 1, jitter: 0 }).bake(), makeMaterial(), TRACERS);
 
     const flat = new THREE.PlaneGeometry(1, 1, 1, 1).rotateX(-Math.PI / 2);
@@ -75,7 +78,7 @@ export class Fx {
       fragmentShader: `${GLSL_COMMON} varying vec2 vQ; varying float vA; void main(){ float r = dot(vQ, vQ); float a = (1.0 - smoothstep(0.15, 1.0, r)) * vA; gl_FragColor = vec4(uAmbLo * 0.22, a); }`,
     }), 40);
     this.shadows.mesh.renderOrder = 1;
-    // lane strike: a strip that floods toward the skiff behind a moving bar of chevrons
+    // laser warning: a strip that fills toward the truck behind a moving bar of chevrons
     this.strikes = new Pool(new THREE.PlaneGeometry(1, 1, 1, 16).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: { ...U }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
       vertexShader: `${GLSL_COMMON} attribute vec4 iFx; varying vec2 vQ; varying float vP; void main(){ vQ = vec2(position.x * 2.0, position.z + 0.5); vP = iFx.x; vec3 w = bend((instanceMatrix * vec4(position, 1.0)).xyz); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
@@ -124,14 +127,14 @@ export class Fx {
   }
   dust(n: number, x: number, y: number, z: number, hex: number, size: number, speed: number, alpha = 0.55) {
     n = Math.ceil(n * this.density);
-    for (let i = 0; i < n; i++) this.emit(S.puff, x + rnd(-0.4, 0.4) * size, y, z + rnd(-0.4, 0.4) * size, rnd(-1, 1) * speed, rnd(0.2, 0.9) * speed, rnd(-0.6, 0.6) * speed, rnd(0.45, 0.95), size * 0.35, size * rnd(0.9, 1.5), hex, alpha, 0, 0.85, 0.6, 1.8, 1, rnd(-1.5, 1.5));
+    for (let i = 0; i < n; i++) this.emit(S.dust, x + rnd(-0.4, 0.4) * size, y, z + rnd(-0.4, 0.4) * size, rnd(-1, 1) * speed, rnd(0.2, 0.9) * speed, rnd(-0.6, 0.6) * speed, rnd(0.45, 0.95), size * 0.35, size * rnd(0.9, 1.5), hex, alpha, 0, 0.85, 0.6, 1.8, 1, rnd(-1.5, 1.5));
   }
   blast(x: number, y: number, z: number, big: boolean, dust: number) {
     const near = z > -16 ? 0.5 : 1, k = (big ? 2.1 : 1) * near; // close ones must not white out the road
     this.emit(S.star, x, y, z, 0, 0, 0, 0.14, 3.4 * k, 5.2 * k, 0xfff2cc, 1, 1, 0.4);
     this.emit(S.glow, x, y, z, 0, 0, 0, 0.32, 2.6 * k, 4.4 * k, 0xff9a3c, 0.95, 1, 0.6);
-    this.emit(S.ring, x, y, z, 0, 0, 0, 0.42, 0.6 * k, 4.6 * k, 0xffe2a8, 0.8 * near, 1, 0.6);
-    if (y < 5) this.emit(S.flatRing, x, 0.12, z, 0, 0, 0, 0.55, 0.8 * k, 6.5 * k, 0xfff0d0, 0.75, 1, 1);
+    this.emit(S.ring, x, y, z, 0, 0, 0, 0.24, 0.6 * k, 4.2 * k, 0xffe2a8, 0.34 * near, 1, 0.6);
+    if (y < 5) this.emit(S.flatRing, x, 0.12, z, 0, 0, 0, 0.45, 0.8 * k, 6.5 * k, 0xfff0d0, 0.5, 1, 1);
     const n = Math.ceil((big ? 11 : 6) * this.density);
     for (let i = 0; i < n; i++) {
       const a = i / n * 6.283 + Math.random(), u = rnd(2, 5) * k;
@@ -182,6 +185,7 @@ export class Fx {
       b[o + 7]! += b[o + 10]! * dt * (fl ? 0.4 : 1); b[o + 8]! += b[o + 11]! * dt * (fl ? 0.4 : 1);
       if (b[o + 2]! < 0.2 * b[o + 12]! && b[o + 5]! < 0) {
         b[o + 2] = 0.2 * b[o + 12]!; b[o + 5]! *= -0.42; b[o + 4]! *= 0.6; b[o + 6]! *= 0.5; b[o + 14]! *= 0.35; b[o + 10]! *= 0.6;
+        if (Math.abs(b[o + 1]!) < 7 && b[o + 12]! > 0.5) b[o + 13] = Math.min(b[o + 13]!, 0.3); // never leave anything on the road that could pass for an obstacle
         if (b[o + 16]! > 0) { b[o + 16] = 0; this.dust(2, b[o + 1]!, 0.2, b[o + 3]!, dust, b[o + 12]! * 1.1, 1.6, 0.45); if (b[o] === BIT.ember) { this.emit(S.star, b[o + 1]!, 0.5, b[o + 3]!, 0, 0, 0, 0.2, 1.5, 2.6, 0xff6ac0, 1, 1); this.sparks(5, b[o + 1]!, 0.4, b[o + 3]!, 0xff6ac0, 7); b[o + 13] = 0; } }
       }
       const s = b[o + 12]! * Math.min(1, b[o + 13]! * 3);

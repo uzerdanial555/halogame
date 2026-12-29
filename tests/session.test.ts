@@ -16,7 +16,7 @@ describe('solo session', () => {
     const s = createSolo(4);
     expect([s.status.mode, s.status.myRole, s.status.phase]).toEqual(['solo', 'both', 'countdown']);
     const hub = new LoopbackHub(), p = peer(s as never);
-    run(hub, [p], 65);
+    run(hub, [p], 70);
     expect(s.status.phase).toBe('playing');
     expect(s.view.time).toBeGreaterThan(60);
     s.pause();

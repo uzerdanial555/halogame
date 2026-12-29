@@ -10,11 +10,13 @@ export const U = {
   uSun: { value: new THREE.Color() }, uSunDir: { value: new THREE.Vector3(0, 0.2, -1) }, uSunSize: { value: 0.05 },
   uKey: { value: new THREE.Color() }, uKeyDir: { value: new THREE.Vector3(-0.45, 0.75, 0.55).normalize() },
   uAmbHi: { value: new THREE.Color() }, uAmbLo: { value: new THREE.Color() }, uRim: { value: new THREE.Color() },
-  uFog: { value: 0.007 }, uStars: { value: 0 }, uCloud: { value: 0 }, uMoons: { value: 0 },
+  /** 0 by day, 1 at night: how much lamps matter */ uDim: { value: 0 }, uFog: { value: 0.007 }, uStars: { value: 0 }, uCloud: { value: 0 }, uMoons: { value: 0 },
   uTint: { value: new THREE.Color(1, 1, 1) },
   /** muzzle / explosion light: xyz position, w strength */
   uLamp: { value: new THREE.Vector4(0, 2, 0, 0) },
   uNoise: { value: null as THREE.Texture | null },
+  /** the truck's cast shadow, seen from the light: map, then centre x, z, half-width, strength */
+  uShade: { value: null as THREE.Texture | null }, uShadeAt: { value: new THREE.Vector4(0, 0, 5, 0) },
 };
 
 const mix = (o: { value: THREE.Color }, x: THREE.Color, y: THREE.Color, k: number) => { o.value.copy(x).lerp(y, k); };
@@ -25,7 +27,7 @@ export function applyPalette(a: Palette, b: Palette, k: number) {
   mix(U.uTint, a.tint, b.tint, k);
   U.uSunDir.value.copy(a.sunDir).lerp(b.sunDir, k).normalize();
   U.uSunSize.value = num(a.sunSize, b.sunSize, k); U.uFog.value = num(a.fog, b.fog, k);
-  U.uStars.value = num(a.stars, b.stars, k); U.uCloud.value = num(a.cloud, b.cloud, k); U.uMoons.value = num(a.moons, b.moons, k);
+  U.uStars.value = num(a.stars, b.stars, k); U.uDim.value = num(a.dim, b.dim, k); U.uCloud.value = num(a.cloud, b.cloud, k); U.uMoons.value = num(a.moons, b.moons, k);
 }
 
 export const GLSL_COMMON = /* glsl */ `
@@ -40,6 +42,8 @@ vec3 skyBase(vec3 d){
   c = mix(c, uTop, smoothstep(0.1, 0.55, h));
   float s = max(dot(d, uSunDir), 0.0);
   c += uSun * (pow(s, 7.0) * 0.1 + pow(s, 60.0) * 0.22);
+  // too bright to show: ease toward white, never let red clip first and turn the sun green
+  float m = max(c.r, max(c.g, c.b)); if (m > 1.0) c = mix(c / m, vec3(1.0, 0.98, 0.94), min((m - 1.0) * 0.6, 0.45));
   return c + uFlash * vec3(0.3, 0.45, 0.55) * (0.35 + 0.65 * pow(max(dot(d, uFlashDir), 0.0), 3.0));
 }
 vec3 bend(vec3 w){ float z = min(w.z, 0.0); w.y -= uBend.y * z * z; w.x += uBend.x * z * z; return w; }
@@ -49,13 +53,13 @@ vec3 lamp(vec3 w, vec3 n){ vec3 l = uLamp.xyz - w; float q = dot(l, l); return v
 
 const VERT = /* glsl */ `
 ${GLSL_COMMON}
-attribute vec4 aCol; attribute vec4 aPivot; attribute vec2 aAnim;
+attribute vec4 aCol; attribute vec4 aMat; attribute vec4 aPivot; attribute vec2 aAnim;
 #ifdef USE_INSTANCING
 attribute vec4 iFx;
 #else
 uniform vec4 uFx;
 #endif
-varying vec4 vCol; varying vec3 vW; varying vec3 vN; varying float vY; varying vec2 vUvw; varying vec2 vFx;
+varying vec4 vCol; varying vec3 vW; varying vec3 vN; varying float vY; varying vec2 vUvw; varying vec2 vFx; varying vec4 vMat; varying vec3 vP; varying vec3 vO;
 mat2 rot(float a){ float s = sin(a), c = cos(a); return mat2(c, s, -s, c); }
 void main(){
   #ifdef USE_INSTANCING
@@ -104,6 +108,10 @@ void main(){
     else if (k == 10) { o.y += sin(t * 10.0 + ph) * amp; }
     else if (k == 11) { o.z = mod(o.z + ph + t * amp, 3.6) - 1.8; }
     else if (k == 12) { float w = max(o.y, 0.0); w *= w * amp; o.x += sin(t * 0.9 + ph) * w; o.z += cos(t * 0.7 + ph) * w * 0.6; }
+    else if (k == 13) { float w = max(o.y, 0.0); w *= w * amp; o.z += w * (0.5 + pose * 1.6 + sin(t * 21.0 + ph) * 0.22 * (0.4 + pose)); o.x += w * sin(t * 17.0) * 0.18 * (0.4 + pose); }
+    else if (k == 15) { o *= 1.0 - step(ph, pose); o.y += sin(t * 1.7 + ph * 9.0) * amp; }
+    else if (k == 16) { vec3 dr = aPivot.xyz / max(length(aPivot.xyz), 0.01); o += dr * amp * (1.0 - pose) * (0.75 + 0.25 * sin(t * 2.6 + ph)); a = sin(t * 1.9 + ph) * 0.13 * (1.0 - pose); o.xy = rot(a) * o.xy; n.xy = rot(a) * n.xy; }
+    else if (k == 14) { a = t * amp + ph; o.xz = rot(a) * o.xz; n.xz = rot(a) * n.xz; }
     p = aPivot.xyz + o;
   }
   vUvw = position.xy * vec2(0.19, 0.17) + position.zy * vec2(0.23, 0.11) + fx.z * 0.37;
@@ -113,7 +121,7 @@ void main(){
   #endif
   w = modelMatrix * w; n = normalize(mat3(modelMatrix) * n);
   vec3 b = bend(w.xyz);
-  vN = n; vY = w.y;
+  vN = n; vY = w.y; vMat = aMat; vP = position; vO = normal;
   vCol = aCol;
   #ifdef TINTED
   vCol.rgb *= mix(uTint, vec3(1.0), aCol.a);
@@ -124,23 +132,77 @@ void main(){
 
 const FRAG = /* glsl */ `
 ${GLSL_COMMON}
-varying vec4 vCol; varying vec3 vW; varying vec3 vN; varying float vY; varying vec2 vUvw; varying vec2 vFx;
+varying vec4 vCol; varying vec3 vW; varying vec3 vN; varying float vY; varying vec2 vUvw; varying vec2 vFx; varying vec4 vMat; varying vec3 vP; varying vec3 vO;
 uniform vec3 uHeat; uniform float uGlow;
+#ifdef FINE
+vec4 tri(vec3 p, vec3 w){ return texture2D(uNoise, p.zy) * w.x + texture2D(uNoise, p.xz) * w.y + texture2D(uNoise, p.xy) * w.z; }
+#endif
 void main(){
   // flash below zero means burnt out: no glow, half the colour
   float dead = step(vFx.x, -0.5), lum = vCol.a * (1.0 - dead);
-  vec3 n = normalize(vN), v = normalize(cameraPosition - vW);
-  float nl = dot(n, uKeyDir), key = smoothstep(-0.35, 0.95, nl);
+  vec3 n = normalize(vN), v = normalize(cameraPosition - vW), base = vCol.rgb * (1.0 - dead * 0.7);
+  float rough = vMat.x, metal = vMat.y, oc = vMat.w;
+  #ifdef FINE
+  // object-space weathering for the things you look at up close
+  int kind = int(vMat.z + 0.5);
+  vec3 tw = vO * vO; tw *= tw; tw /= tw.x + tw.y + tw.z + 1e-4;
+  vec4 n1 = tri(vP * 0.55, tw), n2 = tri(vP * 1.9 + 0.31, tw);
+  float curve = length(fwidth(n)) / (length(fwidth(vP)) + 1e-4), up = smoothstep(0.25, 0.95, n.y), hgt = 0.0;
+  vec3 dirt = vec3(0.56, 0.47, 0.35);
+  if (kind == 1) {
+    float fade = smoothstep(0.4, 0.68, n1.b), run = texture2D(uNoise, vec2((vP.x + vP.z) * 0.8, vP.y * 0.11 + 0.4)).b;
+    base *= mix(0.84, 1.14, fade); base = mix(base, base * 0.6 + vec3(0.23, 0.21, 0.15), up * (0.2 + 0.35 * fade));
+    base *= 1.0 - 0.3 * smoothstep(0.52, 0.72, run) * (1.0 - up);
+    float chip = smoothstep(13.0, 26.0, curve) * smoothstep(0.47, 0.56, n2.b), nick = smoothstep(0.7, 0.735, n2.b * 0.72 + n1.b * 0.3) * 0.8;
+    base = mix(base, vec3(0.25, 0.16, 0.1), clamp(smoothstep(8.0, 18.0, curve) * smoothstep(0.4, 0.52, n2.b) * 0.5 + nick * 0.6, 0.0, 1.0));
+    base = mix(base, vec3(0.5, 0.49, 0.46), chip * 0.85); metal = mix(metal, 0.75, chip); rough = mix(rough + 0.14 * fade, 0.4, chip);
+    #ifdef MUD
+    float low = 1.0 - smoothstep(0.55, 1.22, vP.y + (n1.b - 0.5) * 1.5 + (n2.b - 0.5) * 0.4);
+    base = mix(base, dirt * (0.62 + 0.35 * n2.b), low * 0.8); rough = mix(rough, 0.97, low); metal *= 1.0 - low;
+    #endif
+    float dust = up * smoothstep(0.3, 0.75, n1.b) * 0.42 + (1.0 - oc) * 0.18; base = mix(base, dirt, dust); rough = mix(rough, 0.95, dust);
+    hgt = n1.b * 0.006 + n2.b * 0.0012;
+  } else if (kind == 5) {
+    // desert camouflage, ours: wind-ripple patches, wider than tall, in tan, dust brown and a little old olive
+    vec3 cp = vP * vec3(1.05, 1.9, 1.05); vec4 c1 = tri(cp, tw), c2 = tri(cp * 0.8 + 0.53, tw), c3 = tri(cp * 1.25 + 0.21, tw); vec3 sand = base;
+    base = mix(base, sand * vec3(0.8, 0.74, 0.66), smoothstep(0.5, 0.545, c1.b));
+    base = mix(base, sand * vec3(0.56, 0.47, 0.4), smoothstep(0.575, 0.615, c2.b));
+    base = mix(base, sand * vec3(0.52, 0.54, 0.42), smoothstep(0.62, 0.655, c3.b));
+    base *= 0.86 + 0.26 * n1.b; base = mix(base, dirt * 1.1, up * 0.14 + 0.05);
+    hgt = n1.b * 0.022 + n2.b * 0.007;
+  } else if (kind == 2) {
+    base *= 0.8 + 0.36 * n1.b + 0.12 * (n2.b - 0.5); base = mix(base, dirt * 1.1, up * 0.12);
+    hgt = n1.b * 0.022 + n2.b * 0.007;
+  } else if (kind == 3) {
+    base *= 0.78 + 0.42 * n1.b; float rub = smoothstep(12.0, 34.0, curve) * smoothstep(0.42, 0.6, n2.b); base = mix(base, vec3(0.62, 0.6, 0.56), rub * 0.45);
+    rough = clamp(rough + (n2.b - 0.5) * 0.35, 0.2, 1.0); base = mix(base, dirt, up * 0.1);
+  } else if (kind == 4) { base = mix(base, dirt * 0.85, 0.1 + 0.42 * smoothstep(0.38, 0.72, n1.b)); hgt = n2.b * 0.002; }
+  else base *= 0.86 + 0.28 * n1.b;
+  // tilt the light by the height field, fading out before it can shimmer
+  vec3 px = dFdx(vW), py = dFdy(vW), r1 = cross(py, n), r2 = cross(n, px); float det = dot(px, r1);
+  vec3 g = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2);
+  n = normalize(abs(det) * n - g * (1.0 - smoothstep(9.0, 26.0, length(vW - cameraPosition))) + n * 1e-9);
+  #else
+  float broad = texture2D(uNoise, vUvw * 0.6).b, patchy = texture2D(uNoise, vUvw * 2.1 + 0.4).b;
+  base *= 0.8 + 0.3 * broad + 0.16 * patchy; if (vMat.z > 0.5 && vMat.z < 1.5) { float rust = smoothstep(0.56, 0.7, broad * 0.6 + patchy * 0.45); base = mix(base, vec3(0.36, 0.21, 0.13), rust * 0.5); rough += rust * 0.2; }
+  #endif
+  #ifdef TINTED
+  base = mix(vec3(dot(base, vec3(0.3, 0.55, 0.15))), base, 0.9);
+  #endif
+  float nl = dot(n, uKeyDir), nv = max(dot(n, v), 0.02), key = smoothstep(-0.12, 0.95, nl);
   vec3 amb = mix(uAmbLo, uAmbHi, smoothstep(-0.9, 0.9, n.y));
   // contact darkening near the ground keeps things planted
-  float ao = mix(0.62, 1.0, smoothstep(-0.1, 1.4, vY));
-  vec3 lit = amb * 0.82 * ao + uKey * key * 0.8 + uSun * max(dot(n, uSunDir), 0.0) * 0.3
+  float ao = mix(0.6, 1.0, smoothstep(-0.1, 1.4, vY)) * oc;
+  vec3 lit = amb * 0.8 * ao + (uKey * key * 0.86 + uSun * max(dot(n, uSunDir), 0.0) * 0.28) * mix(0.55, 1.0, oc)
            + uFlash * vec3(0.7, 0.9, 1.0) * max(dot(n, uFlashDir), 0.0) + lamp(vW, n);
-  float edge = 1.0 - max(dot(n, v), 0.0);
-  // broad, soft wear: paint faded in patches, never speckled
-  vec3 base = vCol.rgb * (0.88 + 0.24 * texture2D(uNoise, vUvw * 0.6).b) * (1.0 - dead * 0.7);
-  vec3 c = base * lit + uRim * edge * edge * edge * RIM * (0.55 + 0.45 * n.y);
-  c += uKey * pow(max(dot(n, normalize(uKeyDir + v)), 0.0), 26.0) * SHINE;
+  vec3 f0 = mix(vec3(0.04), base, metal), h = normalize(uKeyDir + v);
+  float a2 = rough * rough; a2 *= a2; float nh = max(dot(n, h), 0.0), lh = max(dot(uKeyDir, h), 0.1), q = nh * nh * (a2 - 1.0) + 1.0;
+  vec3 spec = f0 * min(a2 / (q * q * lh * lh * (rough * 4.0 + 2.0)), 3.0) * max(nl, 0.0) * uKey;
+  // sky above, dust below, blurred together as the surface gets rougher
+  vec3 rv = reflect(-v, n), under = uAmbLo * 0.7 + uKey * 0.16; float sf = 0.12 + rough * 0.75, rim = pow(1.0 - nv, 4.0);
+  vec3 env = mix(under, mix(skyBase(vec3(rv.x, max(rv.y, 0.0), rv.z)), amb, rough * 0.7), smoothstep(-sf, sf, rv.y));
+  vec3 c = base * (1.0 - metal * 0.85) * lit + (spec + env * (f0 + (1.0 - rough) * (1.0 - f0) * rim) * (1.0 - rough * 0.35)) * oc
+         + uRim * rim * RIM * (0.6 + 0.4 * n.y) * oc;
   c = mix(c, vCol.rgb * 1.25 * uGlow, lum);
   vec3 mag = vec3(1.0, 0.12, 0.61);
   c = mix(c, mag * (0.55 + 0.75 * lit.g), clamp(vFx.y, 0.0, 1.0) * (0.32 + 0.24 * sin(uTime * 26.0)));
@@ -151,14 +213,16 @@ void main(){
   gl_FragColor = vec4(mix(c, skyBase(d / dist), f), 1.0);
 }`;
 
-export interface MatOpts { rim?: number; fogCap?: number; tinted?: boolean; wingRoot?: number; shine?: number }
+export interface MatOpts { rim?: number; fogCap?: number; tinted?: boolean; wingRoot?: number;
+  /** close-up weathering, worked out per pixel */ fine?: boolean;
+  /** splash mud up from the bottom of the model */ mud?: boolean }
 export function makeMaterial(o: MatOpts = {}) {
   return new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG,
     uniforms: { ...U, uFx: { value: new THREE.Vector4() }, uHeat: { value: new THREE.Color(0, 0, 0) }, uGlow: { value: 1 } },
     defines: {
-      RIM: (o.rim ?? 0.35).toFixed(3), SHINE: (o.shine ?? 0.1).toFixed(3), FOGCAP: (o.fogCap ?? 1).toFixed(3), ROOTX: (o.wingRoot ?? 0.35).toFixed(3),
-      ...(o.tinted ? { TINTED: 1 } : {}),
+      RIM: (o.rim ?? 0.35).toFixed(3), FOGCAP: (o.fogCap ?? 1).toFixed(3), ROOTX: (o.wingRoot ?? 0.35).toFixed(3),
+      ...(o.tinted ? { TINTED: 1 } : {}), ...(o.fine ? { FINE: 1 } : {}), ...(o.mud ? { MUD: 1 } : {}),
     },
   });
 }
@@ -175,6 +239,8 @@ export class Pool {
     geo.setAttribute('iFx', this.fxAttr);
     this.mesh.count = 0; this.mesh.visible = false;
   }
+  /** Hand the graphics memory back. The shape stays in the app's own memory and is sent again if it is ever drawn. */
+  free() { this.mesh.geometry.dispose(); this.mesh.dispose(); }
   begin() { this.n = 0; }
   /** Yaw * pitch * roll, then scale. Writes the matrix directly: no temporaries. */
   put(x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, sx = 1, sy = sx, sz = sx, flash = 0, tell = 0, phase = 0, pose = 0) {
