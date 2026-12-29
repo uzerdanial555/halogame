@@ -143,6 +143,8 @@ export class Hud {
       const l = this.lesson = this.lessons.shift()!, keys = this.input.device === 'keys'; this.lessonT = 0; if (this.used.has(l.id)) { firstTime(`do-${l.id}`); this.lesson = null; return; }
       const [at] = l.at(this.seat), r = this.n[['shield', 'harpoon', 'stickL', 'stickR'][-at - 1]!]!.getBoundingClientRect(), x = keys ? innerWidth / 2 : r.left + r.width / 2, y = keys ? innerHeight * 0.4 : at < -2 ? r.top + r.height / 2 + 46 : r.top + 20;
       h.className = `hint ${l.css}`; h.innerHTML = `<span>${keys ? l.keys : l.touch}</span>${keys ? '' : THUMB}`; h.style.left = `${Math.min(innerWidth - 128, Math.max(128, x))}px`; h.style.top = `${y}px`; h.hidden = false;
+      // short screens (a browser bar in landscape): drop the thumb rather than cover the score row or the pause button
+      const clear = this.n.dist!.getBoundingClientRect().bottom + 8; if (!keys && h.getBoundingClientRect().top < clear) { h.classList.add('flat'); h.style.top = `${Math.max(r.top - 4, clear + h.offsetHeight)}px`; }
     }
     if (this.tipT > 0) { if ((this.tipT -= dt) <= 0) this.tip(''); return; }
     if (this.bannerT > 0) return;

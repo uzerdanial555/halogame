@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [VitePWA({
     registerType: 'prompt',
     includeAssets: ['icon.svg', 'apple-touch-icon.png', 'fonts/*.woff2'],
-    workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], navigateFallback: '/index.html', cleanupOutdatedCaches: true, ignoreURLParametersMatching: [/^room$/, /^q$/] },
+    workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], navigateFallback: '/index.html', cleanupOutdatedCaches: true, ignoreURLParametersMatching: [/^room$/, /^q$/] },
     manifest: {
       id: '/', name: 'Saltrunner', short_name: 'Saltrunner', description: 'A co-op endless runner across a sea that dried out.', start_url: '/', scope: '/',
       display: 'fullscreen', display_override: ['fullscreen', 'standalone'], orientation: 'landscape', background_color: '#0e2a31', theme_color: '#0e2a31', categories: ['games'],

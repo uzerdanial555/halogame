@@ -37,12 +37,14 @@ function boot() {
   /** On a phone browser, claim the whole screen on the tap that starts play. Not every browser allows it. */
   const fill = () => { if (input.device !== 'touch' || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) return; const d = document.documentElement; void d.requestFullscreen?.({ navigationUI: 'hide' }).then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => undefined); };
 
+  let stale = false; const renew = () => { if (stale && !session && screens.now === 'title') { stale = false; location.reload(); } };
   function attach(s: Session) { drop(); session = s; phase = ''; off = s.onStatus(changed); changed(); }
   function drop() { haptics.stop(); off?.(); off = null; session = null; input.enabled = false; input.release(); }
   function home(why?: Session['status']['error']) { screens.skip(null); skipShown = null;
     const from = screens.now; drop(); attempt++; phase = ''; void awake(false); el('hud').hidden = true; stage.reset(); stage.setShot('title'); sound.scene('title');
     screens.show(from === 'join' && why ? 'join' : 'title'); if (why) screens.fail(why);
     if (new URLSearchParams(location.search).has('room')) history.replaceState(null, '', location.pathname);
+    renew();
   }
   async function online(what: Promise<Session>, text: string, from: 'title' | 'join') {
     const mine = ++attempt; screens.waiting(text); const s = await what;
@@ -97,8 +99,12 @@ function boot() {
   el('b-reload').addEventListener('click', () => location.reload());
   screens.best(); refeel(); reduce.addEventListener('change', () => refeel()); requestAnimationFrame(frame);
 
-  // updates are offered on the title only, never mid-run
-  reload = registerSW({ onNeedRefresh: () => screens.offerUpdate() });
+  // a new version takes over by itself: at once on the title, otherwise on the way back to it, never mid-run
+  reload = registerSW({ onNeedRefresh: () => screens.offerUpdate(), onRegisteredSW: (_url, reg) => {
+    if (!reg) return; const look = () => { if (!document.hidden && navigator.onLine) void reg.update().catch(() => undefined); };
+    document.addEventListener('visibilitychange', look); addEventListener('pageshow', look); look(); setInterval(look, 20 * 60_000);
+  } });
+  if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { stale = true; renew(); });
   const room = new URLSearchParams(location.search).get('room')?.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
   if (room && onlineAvailable()) { el<HTMLInputElement>('codein').value = room; screens.show('join'); }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && session?.status.phase === 'playing') void awake(true); });

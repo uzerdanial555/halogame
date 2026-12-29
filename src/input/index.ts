@@ -35,7 +35,8 @@ export class Input {
   device: 'touch' | 'keys' = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
   onPause: () => void = () => undefined; onUse: (what: 'steer' | 'jump' | 'aim' | 'shield' | 'harpoon') => void = () => undefined;
   aimAt: (x: number, y: number, out: { yaw: number; pitch: number }) => void = () => undefined;
-  private up = new UpFlick(); private driveId = -1; private aimId = -1; private lastX = 0; private lastY = 0; private mouse = false;
+  private up = new UpFlick(); /** iPhones hand out negative pointer ids too, so "no finger" is null, never a number. */
+  private driveId: number | null = null; private aimId: number | null = null; private lastX = 0; private lastY = 0; private mouse = false;
   private jumpQ = false; private shieldQ = false; private harpoonQ = false;
   private key = { l: false, r: false, dir: 0 as -1 | 0 | 1, fire: false }; private ang = { yaw: 0, pitch: 0 };
 
@@ -48,7 +49,7 @@ export class Input {
       if (!this.enabled) return; e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
       if (e.pointerType === 'mouse') { this.device = 'keys'; if (this.seat === 'driver') return this.beginDrive(e); if (e.button === 2) this.tapHarpoon(); else if (e.button === 0) { this.mouse = true; this.onUse('aim'); } return; }
       this.device = 'touch'; const left = this.seat === 'driver' || (this.seat === 'both' && e.clientX < innerWidth / 2);
-      if (left) { if (this.driveId < 0) this.beginDrive(e); } else if (this.aimId < 0) { this.aimId = e.pointerId; this.lastX = e.clientX; this.lastY = e.clientY; const a = this.aim; a.on = true; a.x = e.clientX; a.y = e.clientY; a.dx = a.dy = 0; this.onUse('aim'); }
+      if (left) { if (this.driveId === null) this.beginDrive(e); } else if (this.aimId === null) { this.aimId = e.pointerId; this.lastX = e.clientX; this.lastY = e.clientY; const a = this.aim; a.on = true; a.x = e.clientX; a.y = e.clientY; a.dx = a.dy = 0; this.onUse('aim'); }
     });
     pad.addEventListener('pointermove', (e) => {
       if (!this.enabled) return;
@@ -64,8 +65,8 @@ export class Input {
       } else if (e.pointerType === 'mouse' && this.seat !== 'driver') { this.device = 'keys'; this.aimAt(e.clientX, e.clientY, this.ang); this.out.aimYaw = clamp(this.ang.yaw, -YAW, YAW); this.out.aimPitch = clamp(this.ang.pitch, PITCH_LO, PITCH_HI); }
     });
     const lift = (e: PointerEvent) => {
-      if (e.pointerId === this.driveId) { this.driveId = -1; this.drive.on = false; this.drive.dx = this.drive.dy = 0; }
-      if (e.pointerId === this.aimId) { this.aimId = -1; this.aim.on = false; }
+      if (e.pointerId === this.driveId) { this.driveId = null; this.drive.on = false; this.drive.dx = this.drive.dy = 0; }
+      if (e.pointerId === this.aimId) { this.aimId = null; this.aim.on = false; }
       if (e.pointerType === 'mouse') this.mouse = false;
     };
     pad.addEventListener('pointerup', lift); pad.addEventListener('pointercancel', lift); pad.addEventListener('lostpointercapture', lift);
@@ -98,12 +99,12 @@ export class Input {
     if (used) { this.device = 'keys'; e.preventDefault(); }
   }
   /** Drop every held control: pause, blur, screen change. */
-  release() { this.driveId = this.aimId = -1; this.drive.on = this.aim.on = false; this.mouse = false; this.key.l = this.key.r = this.key.fire = false; this.key.dir = 0; this.drive.dx = this.drive.dy = 0; this.jumpQ = this.shieldQ = this.harpoonQ = false; }
+  release() { this.driveId = this.aimId = null; this.drive.on = this.aim.on = false; this.mouse = false; this.key.l = this.key.r = this.key.fire = false; this.key.dir = 0; this.drive.dx = this.drive.dy = 0; this.jumpQ = this.shieldQ = this.harpoonQ = false; }
   center() { this.out.aimYaw = 0; this.out.aimPitch = 0.06; }
 
   /** Edge-triggered fields are true for this one read. */
   read(dt: number): LocalInput {
-    const o = this.out, k = this.key; o.steer = !this.enabled ? 0 : k.dir || (this.driveId >= 0 ? steerCurve(this.drive.dx) : 0);
+    const o = this.out, k = this.key; o.steer = !this.enabled ? 0 : k.dir || (this.driveId !== null ? steerCurve(this.drive.dx) : 0);
     const a = this.aim; if (a.on) { // pushed to the rim, the stick keeps turning
       const l = Math.hypot(a.dx, a.dy); if (l > REACH * 0.92) this.turn(a.dx / l * 0.9 * dt, -a.dy / l * 0.6 * dt);
     }
