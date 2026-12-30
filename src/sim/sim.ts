@@ -3,11 +3,12 @@
  * players have changed. `local` says which roles this peer is the authority for.
  * No allocation per step apart from rare event/message objects.
  */
-import { TRUCK_HALF_WIDTH, type EnemyKind, type EnemyView, type GameEvent, type LocalInput, type PickupKind, type RocketView } from '../contract';
+import { TRUCK_HALF_WIDTH, type BoltView, type EnemyKind, type EnemyView, type GameEvent, type LocalInput, type PickupKind, type RocketView } from '../contract';
 import * as C from './constants';
 import { rand } from './rng';
 import { distAt, speedAt, warnAt } from './ramp';
 import { DROP_BASE, kiteAt, kiteEpochStart, KITE_BASE, KITE_SLOTS, MOTH_BASE, Schedule, type Cell, type Row } from './spawner';
+import { ENTER, EXIT, SWARM_BASE, type Member } from './swarm';
 import { bossAt, CRASH_AT, GATE, gateIntoSky, gateOutOfSky, WORLDS } from './worlds';
 
 export interface Driver {
@@ -16,7 +17,12 @@ export interface Driver {
   y: number; vy: number;
   shield: number; cooldown: number; mercy: number; hull: number; near: number;
   magnet: number; overdrive: number; doubleJump: number;
+  /** Ticks since the last damage. */
+  calm: number;
+  /** Bolt damage still allowed just now. */
+  budget: number;
 }
+export interface Bolt extends BoltView { fire: number; arrive: number; ox: number; oy: number; oz: number; tx: number; shooter: number; spent: boolean; }
 export interface Gun {
   yaw: number; pitch: number; firing: boolean; heat: number; fireCd: number;
   target: number; cores: number; harpoons: number;
@@ -30,7 +36,8 @@ export type SimMsg =
   | { k: 'down'; id: number; x: number; y: number; z: number; tick: number }
   | { k: 'core'; id: number }
   | { k: 'gone'; id: number; smash: boolean }
-  | { k: 'hit'; hull: number; tick: number }
+  | { k: 'hit'; hull: number; amount: number; fromX: number; tick: number }
+  | { k: 'leap'; id: number; tick: number }
   | { k: 'lava'; group: number }
   | { k: 'clear'; group: number }
   | { k: 'harpoon'; id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; target: number };
@@ -40,10 +47,12 @@ export interface SimOptions {
   startTime?: number;
   /** Skip collisions: used to observe the world untouched. */
   ghost?: boolean;
+  /** No swarms: used to prove that the road alone never hurts a good driver. */
+  noSwarm?: boolean;
 }
 
 export interface SimState {
-  seed: number; solo: boolean; ghost: boolean;
+  seed: number; solo: boolean; ghost: boolean; noSwarm: boolean;
   tick: number; startTick: number;
   schedule: Schedule; rowHead: number;
   driver: Driver; gun: Gun;
@@ -53,6 +62,7 @@ export interface SimState {
   drops: Drop[]; harpoons: Harpoon[]; harpoonSeq: number;
   enemies: EnemyView[]; enemyPool: EnemyView[];
   rockets: RocketView[]; rocketPool: RocketView[];
+  bolts: Bolt[]; boltPool: Bolt[];
   events: GameEvent[]; out: SimMsg[];
   bossSeen: number;
 }
@@ -63,18 +73,19 @@ export function createSim(seed: number, opts: SimOptions = {}): SimState {
   const solo = !!opts.solo;
   const startTick = Math.round((opts.startTime ?? 0) * C.HZ);
   const s: SimState = {
-    seed: seed >>> 0, solo, ghost: !!opts.ghost,
+    seed: seed >>> 0, solo, ghost: !!opts.ghost, noSwarm: !!opts.noSwarm,
     tick: startTick, startTick,
     schedule: new Schedule(seed >>> 0, solo), rowHead: 0,
     driver: {
       x: 0, vx: 0, steer: 0, swerve: 0, jumpT: -1, jumpBase: 0, jumpBuf: 0, doubled: false, y: 0, vy: 0,
       shield: 0, cooldown: 0, mercy: 0, hull: C.MAX_HULL, near: 0, magnet: 0, overdrive: 0, doubleJump: 0,
+      calm: 999 * C.HZ, budget: C.BOLT_BURST,
     },
     gun: { yaw: 0, pitch: 0, firing: false, heat: 0, fireCd: 0, target: 0, cores: 0, harpoons: 1 },
     bonus: 0, combo: 1, comboT: 0, kills: 0, over: false,
     dead: new Map(), damage: new Map(), hurtAt: new Map(), gone: new Set(), counted: new Set(),
     drops: [], harpoons: [], harpoonSeq: 1,
-    enemies: [], enemyPool: [], rockets: [], rocketPool: [], events: [], out: [],
+    enemies: [], enemyPool: [], rockets: [], rocketPool: [], bolts: [], boltPool: [], events: [], out: [],
     bossSeen: -1,
   };
   prepare(s);
@@ -164,6 +175,168 @@ function collectEnemies(s: SimState): void {
     const next = nextStrike(s, e.id, t);
     if (next < 0.5) e.tell = 1 - next / 0.5;
   }
+  collectSwarm(s, t, dist);
+}
+
+/** Members present at the start of a mid-game run (tests) are skipped, like rows. */
+const present = (s: SimState, m: Member, t: number): boolean =>
+  t >= m.born && t < m.end && !(s.startTick && m.born < s.startTick * C.DT + 1.5);
+
+function collectSwarm(s: SimState, t: number, dist: number): void {
+  if (s.noSwarm) return;
+  const list = s.schedule.swarm.minute(Math.floor(t / 60)).members;
+  for (let i = 0; i < list.length && s.enemies.length < C.MAX_ENEMIES; i++) {
+    const m = list[i];
+    if (!present(s, m, t) || s.dead.has(m.id)) continue;
+    const e = addEnemy(s, m.id, m.kind, m.x, m.y, m.z);
+    e.air = m.air;
+    place(m, t, e);
+    if (m.kind === 'mite') {
+      if (!m.air) e.y += leap(s, e.x, 1, dist + e.z);
+    } else {
+      if (!m.air && Math.abs(e.x) < 7) e.y += leap(s, e.x, 2, dist + e.z);
+      if (m.kind === 'spitter') e.tell = tellOf(m, t);
+      else {
+        const next = nextLaunch(s, m.id, t);
+        if (next < 0.6) e.tell = 1 - next / 0.6;
+      }
+    }
+  }
+}
+
+/** Where a member is at time t; writes x, y and z. */
+function place(m: Member, t: number, e: { x: number; y: number; z: number }): void {
+  const a = t - m.born;
+  if (m.kind === 'mite') {
+    // Down the road, past the truck and on behind it.
+    const z = m.z - (m.z + 9) * a / (m.end - m.born);
+    e.x = m.x + Math.sin(t * 4 + m.phase) * 0.5;
+    e.y = m.y + Math.abs(Math.sin(t * 9 + m.phase)) * 0.3 + (z < 6 && z > -1 ? 1.5 * Math.sin(Math.PI * (6 - z) / 7) : 0);
+    e.z = z;
+    return;
+  }
+  e.x = m.x; e.y = m.y; e.z = m.z;
+  if (m.far) { e.z = m.z - 4 * a; return; }
+  // Never still: weaving in and out while it keeps pace.
+  const sway = Math.max(0, Math.min(1, a - ENTER));
+  e.x = m.x + Math.sin(a * 1.3 + m.phase) * 1.2 * sway;
+  e.z = m.z + Math.sin(a * 1.7 + m.phase * 2) * (m.kind === 'lobber' ? 2 : 3) * sway;
+  const left = m.end - t;
+  if (a < ENTER) { const q = 1 - a / ENTER; e.z += 45 * q * q; }
+  else if (left < EXIT) {
+    const q = 1 - left / EXIT;
+    e.z -= (e.z + 6) * q;
+    e.x += Math.sign(m.x) * 2.5 * q;
+  }
+}
+
+/** Wind-up, 0..1, before the next volley. */
+function tellOf(m: Member, t: number): number {
+  if (!m.volleys) return 0;
+  const i = Math.max(0, Math.ceil((t - m.fire0) / m.every));
+  if (i >= m.volleys) return 0;
+  return Math.max(0, 1 - (m.fire0 + i * m.every - t) / m.tell);
+}
+
+/** Seconds until this lobber's next rocket leaves. */
+function nextLaunch(s: SimState, shooter: number, t: number): number {
+  const rows = s.schedule.rows;
+  for (let i = s.rowHead; i < rows.length && rows[i].t < t + C.ROCKET_FLIGHT + 1; i++) {
+    const list = rows[i].rockets;
+    for (let j = 0; j < list.length; j++) {
+      const launch = list[j].impact - C.ROCKET_FLIGHT;
+      if (list[j].shooter === shooter && launch >= t) return launch - t;
+    }
+  }
+  return 999;
+}
+
+// ---------------------------------------------------------------- bolts
+
+const from = { x: 0, y: 0, z: 0 };
+
+/** Three bolts at where the truck is now, spread; never homing. */
+function volley(s: SimState, m: Member, index: number): void {
+  place(m, m.fire0 + index * m.every, from);
+  s.events.push({ type: 'boltFire', x: from.x, y: from.y + 0.5, z: from.z });
+  for (let j = 0; j < 3 && s.bolts.length < C.MAX_BOLTS; j++) {
+    const b = s.boltPool.pop() ?? { id: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fire: 0, arrive: 0, ox: 0, oy: 0, oz: 0, tx: 0, shooter: 0, spent: false };
+    b.id = (m.id - SWARM_BASE) * 64 + (index % 16) * 4 + j;
+    b.shooter = m.id;
+    b.ox = from.x; b.oy = from.y + 0.5; b.oz = from.z;
+    b.tx = s.driver.x + (j - 1) * 1.9 + (rand(s.seed, m.id, index * 3 + j) - 0.5) * 0.9;
+    const dx = b.tx - b.ox, dy = 1.2 - b.oy, dz = -b.oz;
+    // From close by they come slower, so there is always time to see one.
+    const ticks = Math.max(C.BOLT_MIN_TICKS, Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) / C.BOLT_SPEED * C.HZ));
+    b.fire = s.tick; b.arrive = s.tick + ticks; b.spent = false;
+    b.vx = dx / ticks * C.HZ; b.vy = dy / ticks * C.HZ; b.vz = dz / ticks * C.HZ;
+    b.x = b.ox; b.y = b.oy; b.z = b.oz;
+    s.bolts.push(b);
+  }
+}
+
+function fireBolts(s: SimState): void {
+  if (s.noSwarm) return;
+  const list = s.enemies;
+  if (!list.length) return;
+  const members = s.schedule.swarm.minute(Math.floor(timeOf(s) / 60)).members;
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i];
+    if (!m.volleys || s.tick < Math.round(m.fire0 * C.HZ)) continue;
+    const index = Math.round((s.tick * C.DT - m.fire0) / m.every);
+    if (index < 0 || index >= m.volleys || s.tick !== Math.round((m.fire0 + index * m.every) * C.HZ)) continue;
+    // Only what is really there may shoot: not the dead, nor one held back by the cap.
+    if (findEnemy(s, m.id)) volley(s, m, index);
+  }
+}
+
+function dropBolt(s: SimState, i: number): void {
+  s.boltPool.push(s.bolts[i]);
+  s.bolts[i] = s.bolts[s.bolts.length - 1];
+  s.bolts.pop();
+}
+
+function flyBolts(s: SimState, local: Authority): void {
+  const d = s.driver;
+  for (let i = s.bolts.length - 1; i >= 0; i--) {
+    const b = s.bolts[i];
+    const age = (s.tick - b.fire) * C.DT;
+    b.x = b.ox + b.vx * age; b.y = Math.max(0.2, b.oy + b.vy * age); b.z = b.oz + b.vz * age;
+    if (s.tick === b.arrive && !b.spent && !s.ghost) {
+      b.spent = true;
+      // Sidestepped or jumped: it flies on by.
+      if (Math.abs(d.x - b.tx) < TRUCK_HALF_WIDTH + 0.15 && d.y < 1.4) {
+        if (local.driver && d.shield <= 0 && d.budget >= C.DMG_BOLT) {
+          d.budget -= C.DMG_BOLT;
+          hurt(s, C.DMG_BOLT, b.ox, false);
+        }
+        dropBolt(s, i);
+        continue;
+      }
+    }
+    if (b.z < -8 || age > 6) dropBolt(s, i);
+  }
+}
+
+export const miteDamage = (t: number, solo = false): number =>
+  Math.round((C.DMG_MITE_EARLY + (C.DMG_MITE - C.DMG_MITE_EARLY) * Math.max(0, Math.min(1, (t - 45) / ((solo ? C.MITE_FULL_SOLO : C.MITE_FULL) - 45)))) * relief(t, solo) * (bossAt(t) >= 0 ? C.MITE_BOSS : 1));
+
+/** Mites are run over, or leap at a truck that passes close by. */
+function mites(s: SimState): void {
+  const d = s.driver;
+  if (d.y >= 1) return;
+  for (let i = 0; i < s.enemies.length; i++) {
+    const e = s.enemies[i];
+    if (e.kind !== 'mite' || s.dead.has(e.id) || e.z > C.MITE_LEAP_Z || e.z < -1.5) continue;
+    const gap = Math.abs(e.x - d.x);
+    if (gap < TRUCK_HALF_WIDTH + 0.4) {
+      if (e.z <= 0.5) killEnemy(s, e.id, 'mite', e.x, e.y, e.z, false, true);
+    } else if (gap < C.MITE_REACH && e.z > C.MITE_LEAP_Z - 1) {
+      s.dead.set(e.id, s.tick);
+      s.out.push({ k: 'leap', id: e.id, tick: s.tick });
+      if (d.shield <= 0) hurt(s, miteDamage(timeOf(s), s.solo), e.x, false);
+    }
+  }
 }
 
 function collectRockets(s: SimState, t: number): void {
@@ -233,12 +406,29 @@ export function strikeLive(s: SimState, shooter: number, impact: number, warn: n
 
 // ---------------------------------------------------------------- driver
 
+/** 1, dipping through the long middle stretch. */
+const relief = (t: number, solo: boolean): number => 1 - (1 - (solo ? C.EASE_SOLO : C.EASE)) *
+  Math.max(0, Math.min(1, (t - C.EASE_FROM) / (C.EASE_FULL - C.EASE_FROM), (C.EASE_GONE - t) / (C.EASE_GONE - C.EASE_BACK)));
+
+/** Bolt damage allowed per second at time t. */
+export function boltCap(t: number, solo = false): number {
+  const cap = C.BOLT_CAP_EARLY + (C.BOLT_CAP - C.BOLT_CAP_EARLY) * Math.max(0, Math.min(1, (t - 60) / 240));
+  return cap * relief(t, solo) * (bossAt(t) >= 0 ? (solo ? C.BOLT_BOSS_SOLO : C.BOLT_BOSS) : 1);
+}
+
 export function moveDriver(s: SimState, d: Driver, input: LocalInput | null): void {
   if (d.shield > 0) {
     d.shield -= C.DT;
     if (d.shield <= 1e-9) { d.shield = 0; s.events.push({ type: 'shieldOff' }); }
   } else if (d.cooldown > 0) d.cooldown = Math.max(0, d.cooldown - C.DT);
   if (d.mercy > 0) d.mercy = Math.max(0, d.mercy - C.DT);
+  d.budget = Math.min(C.BOLT_BURST, d.budget + boltCap(timeOf(s), s.solo) * C.DT);
+  d.calm++;
+  if (d.calm > C.HEAL_DELAY_TICKS && d.hull > 0 && d.hull < C.MAX_HULL) {
+    if (d.calm === C.HEAL_DELAY_TICKS + 1) s.events.push({ type: 'healStart' });
+    d.hull = Math.min(C.MAX_HULL, d.hull + C.HEAL_PER_SECOND * C.DT);
+    if (d.hull === C.MAX_HULL) s.events.push({ type: 'healFull' });
+  }
   if (d.magnet > 0) d.magnet = Math.max(0, d.magnet - C.DT);
   if (d.overdrive > 0) d.overdrive = Math.max(0, d.overdrive - C.DT);
   if (d.doubleJump > 0) d.doubleJump = Math.max(0, d.doubleJump - C.DT);
@@ -283,13 +473,15 @@ export function moveDriver(s: SimState, d: Driver, input: LocalInput | null): vo
   d.vy = (d.y - prevY) * C.HZ;
 }
 
-function hurt(s: SimState): void {
+/** Big hits grant a second of mercy and break the combo; bolts and mites only chip away. */
+function hurt(s: SimState, amount: number, fromX: number, big = true): void {
   const d = s.driver;
-  if (d.mercy > 0) return;
-  d.hull--; d.mercy = C.MERCY; d.near = 0;
-  s.combo = 1; s.comboT = 0;
-  s.events.push({ type: 'hullHit', hull: d.hull });
-  s.out.push({ k: 'hit', hull: d.hull, tick: s.tick });
+  if ((big && d.mercy > 0) || d.hull <= 0) return;
+  d.hull = Math.max(!s.noSwarm && timeOf(s) < C.GRACE_UNTIL ? Math.min(1, d.hull) : 0, d.hull - amount);
+  d.calm = 0;
+  if (big) { d.mercy = C.MERCY; d.near = 0; s.combo = 1; s.comboT = 0; }
+  s.events.push({ type: 'hullHit', hull: d.hull, amount, fromX });
+  s.out.push({ k: 'hit', hull: d.hull, amount, fromX, tick: s.tick });
   if (d.hull <= 0) { s.over = true; s.events.push({ type: 'gameOver' }); }
 }
 
@@ -307,7 +499,7 @@ function collect(s: SimState, id: number, kind: PickupKind, local: Authority): v
   else if (kind === 'overdrive') d.overdrive = 6;
   else if (kind === 'doubleJump') d.doubleJump = 10;
   else if (kind === 'shield') { d.shield = C.SHIELD_TIME; s.events.push({ type: 'shieldOn' }); }
-  else d.hull = Math.min(C.MAX_HULL, d.hull + 1);
+  else d.hull = Math.min(C.MAX_HULL, d.hull + C.REPAIR);
 }
 
 /** Whether the truck at x touches something of this half-width at cx. */
@@ -341,7 +533,7 @@ function crossChasm(s: SimState, row: Row, dist: number, prevDist: number): void
     d.jumpT = 0; d.jumpBase = 0; d.jumpBuf = 0; d.doubled = true;
     s.events.push({ type: 'lavaHit' });
     s.out.push({ k: 'lava', group });
-    hurt(s);
+    hurt(s, C.DMG_LAVA, d.x);
   }
 }
 
@@ -371,17 +563,17 @@ function collide(s: SimState, local: Authority): void {
       }
       // Obstacles break on impact; rollers and haulers roll on.
       if (!isEnemyCell(c) && d.mercy <= 0) { s.gone.add(c.id); s.out.push({ k: 'gone', id: c.id, smash: true }); }
-      hurt(s);
+      hurt(s, C.DMG_BIG, c.x);
     }
     for (let j = 0; j < row.strikes.length; j++) {
       const st = row.strikes[j];
       if (s.tick !== Math.round(st.impact * C.HZ) || !strikeLive(s, st.shooter, st.impact, st.warn)) continue;
-      if (overlaps(d.x, st.x, st.width / 2) && d.shield <= 0) hurt(s);
+      if (overlaps(d.x, st.x, st.width / 2) && d.shield <= 0) hurt(s, C.DMG_BIG, st.x);
     }
     for (let j = 0; j < row.rockets.length; j++) {
       const r = row.rockets[j];
       if (s.tick !== Math.round(r.impact * C.HZ) || s.dead.has(r.id) || !strikeLive(s, r.shooter, r.impact, C.ROCKET_FLIGHT)) continue;
-      if (overlaps(d.x, r.targetX, C.ROCKET_RADIUS) && d.shield <= 0) hurt(s);
+      if (overlaps(d.x, r.targetX, C.ROCKET_RADIUS) && d.shield <= 0) hurt(s, C.DMG_BIG, r.targetX);
     }
     const p = row.pickup;
     if (p && !s.gone.has(p.id)) {
@@ -430,9 +622,12 @@ function applyKill(s: SimState, m: Extract<SimMsg, { k: 'kill' }>, ledger: boole
   const fresh = !s.dead.has(m.id);
   if (fresh) {
     s.dead.set(m.id, m.tick);
-    if (m.drop) s.drops.push({ id: DROP_BASE + m.id, x: Math.max(-C.X_MAX, Math.min(C.X_MAX, m.x)), d: m.d });
+    // A dead shooter's later volleys never happened, even if the news came late.
+    for (let i = s.bolts.length - 1; i >= 0; i--) if (s.bolts[i].shooter === m.id && s.bolts[i].fire >= m.tick) dropBolt(s, i);
+    if (m.drop && (m.id < SWARM_BASE || (m.kind !== 'mite' && m.id % 3 === 0))) s.drops.push({ id: DROP_BASE + m.id, x: Math.max(-C.X_MAX, Math.min(C.X_MAX, m.x)), d: m.d });
   }
-  const points = ledger ? score(s, m.id, m.kind) : C.POINTS[m.kind] * s.combo;
+  // News arriving after the run has ended no longer counts: the final score has been told.
+  const points = ledger && !s.over ? score(s, m.id, m.kind) : C.POINTS[m.kind] * s.combo;
   if (fresh) {
     s.events.push({ type: 'explosion', x: m.x, y: m.y, z: m.z, big: m.kind === 'moth' || m.kind === 'hauler' });
     s.events.push({ type: 'kill', kind: m.kind, x: m.x, y: m.y, z: m.z, points });
@@ -455,10 +650,11 @@ export function applyMsg(s: SimState, m: SimMsg, local: Authority): void {
       s.events.push({ type: 'pickup', kind: 'core' });
     }
   } else if (m.k === 'hit') {
-    if (m.hull < s.driver.hull) {
-      s.driver.hull = m.hull; s.combo = 1; s.comboT = 0;
-      s.events.push({ type: 'hullHit', hull: m.hull });
-    }
+    s.driver.hull = m.hull; s.driver.calm = Math.max(0, s.tick - m.tick);
+    if (m.amount >= C.DMG_BIG) { s.combo = 1; s.comboT = 0; }
+    s.events.push({ type: 'hullHit', hull: m.hull, amount: m.amount, fromX: m.fromX });
+  } else if (m.k === 'leap') {
+    if (!s.dead.has(m.id)) s.dead.set(m.id, m.tick);
   } else if (m.k === 'lava' || m.k === 'clear') {
     if (!s.gone.has(m.group)) {
       s.gone.add(m.group);
@@ -644,6 +840,9 @@ function worldEvents(s: SimState): void {
     if (gateIntoSky(k)) s.events.push({ type: 'hookOn' });
     else if (gateOutOfSky(k)) s.events.push({ type: 'heliDown' });
   } else if (off === CRASH_AT * C.HZ && gateOutOfSky(k)) s.events.push({ type: 'crashLand' });
+  const w = s.noSwarm ? null : s.schedule.swarm.waveAt(t);
+  if (w && s.tick === Math.ceil(w.build * C.HZ)) s.events.push({ type: 'waveStart', wave: w.wave });
+  if (w && s.tick === Math.ceil(w.end * C.HZ) - 1) s.events.push({ type: 'waveClear', wave: w.wave });
   const boss = bossAt(t);
   if (boss > s.bossSeen) { s.bossSeen = boss; s.events.push({ type: 'bossSpawn' }); }
   const rows = s.schedule.rows, warn = warnAt(t);
@@ -684,9 +883,11 @@ export function step(
   }
   collectEnemies(s);
   worldEvents(s);
+  fireBolts(s);
   fireGun(s, local.gunner ? gunnerIn : null, local);
   flyHarpoons(s, local.driver);
-  if (local.driver && !s.ghost) collide(s, local);
+  if (local.driver && !s.ghost) { collide(s, local); mites(s); }
+  flyBolts(s, local);
   // Drop anything that died this tick from the live list.
   for (let i = 0; i < s.enemies.length; i++) {
     if (s.dead.has(s.enemies[i].id)) { collectEnemies(s); break; }

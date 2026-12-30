@@ -10,17 +10,22 @@ const BASALT = 0x3a3b41, SLATE = 0x4a4c53, DEEP = 0x26272c, SALT = 0xcfc7b6, STR
 const POLISH: Stuff = [0.24, 0.12, 0];
 const F: V3 = [Math.PI / 2, 0, 0], X: V3 = [0, 0, Math.PI / 2];
 
+/** While set, slabs lose their second layer and strands are left out: the same creature, for far away. */
+let far = false;
+export function distant<T>(make: () => T): T { far = true; try { return make(); } finally { far = false; } }
+
 /** An uneven many-sided slab: rough flanks, one polished break, salt on its upper face. `n` sides. */
 function slab(k: Kit, p: V3, r: V3, w: number, h: number, d: number, n = 6, crust = true) {
   k.group({ p, r }, () => {
     const q = k.rand(0, 6), taper = k.rand(0.8, 0.94);
     k.of(STUFF.stone).cyl(0.5 * taper, 0.5, 1, n, k.rand() > 0.5 ? BASALT : SLATE, { s: [w, h, d], r: [0, q, 0], hard: true, jitter: 0.16 });
+    if (far) { if (crust) k.sheet([[-w * 0.3, h * 0.5 + 0.05, -d * 0.3], [-w * 0.34, h * 0.5 + 0.05, d * 0.28], [w * 0.3, h * 0.5 + 0.05, d * 0.32], [w * 0.36, h * 0.5 + 0.05, -d * 0.26]], SALT, { jitter: 0.08 }); return; }
     k.of(POLISH).cyl(0.5 * taper * 0.9, 0.5 * taper, 0.07, n, SLATE, { p: [0, h * 0.5 + 0.02, 0], s: [w, 1, d], r: [0, q, 0], hard: true, jitter: 0.05 });
     if (crust) k.of(STUFF.stone).cyl(0.3, 0.4 * taper, 0.05, n - 1, SALT, { p: [w * 0.05, h * 0.5 + 0.07, -d * 0.04], s: [w, 1, d], r: [0, q + 0.5, 0], hard: true, jitter: 0.08 });
   });
 }
-function core(k: Kit, p: V3, r: number, s: V3 = [1, 1, 1]) { k.of(STUFF.plain).ball(r, 8, 6, MAGENTA, { p, s, glow: 1, jitter: 0 }); k.ball(r * 0.62, 6, 5, 0xffc4e6, { p: [p[0], p[1], p[2] + r * 0.5], s, glow: 1, jitter: 0 }); }
-const strand = (k: Kit, a: V3, b: V3) => k.of(STUFF.plain).bar(a, b, 0.018, 0.018, STRAND, 4, { glow: 0.9, hard: true });
+function core(k: Kit, p: V3, r: number, s: V3 = [1, 1, 1]) { if (far) { k.of(STUFF.plain).gem(r * 1.15, MAGENTA, { p, s, glow: 1, jitter: 0 }).gem(r * 0.7, 0xffc4e6, { p: [p[0], p[1], p[2] + r * 0.6], s, glow: 1, jitter: 0 }); return; } k.of(STUFF.plain).ball(r, 8, 6, MAGENTA, { p, s, glow: 1, jitter: 0 }); k.ball(r * 0.62, 6, 5, 0xffc4e6, { p: [p[0], p[1], p[2] + r * 0.5], s, glow: 1, jitter: 0 }); }
+const strand = (k: Kit, a: V3, b: V3) => far ? k : k.of(STUFF.plain).bar(a, b, 0.018, 0.018, STRAND, 4, { glow: 0.9, hard: true });
 const spike = (k: Kit, p: V3, r: V3, h: number, w = 0.2) => k.of(POLISH).cyl(0.01, w, h, 5, SLATE, { p, r, hard: true, jitter: 0.2 });
 
 /** Skitter: five uneven stone legs round an off-centre core. Low: jump it. */
@@ -103,6 +108,59 @@ export function emitter() { const k = new Kit(407); core(k, [0, 0, 0.35], 0.8); 
 export function darter() { const k = new Kit(408); core(k, [0.1, 0, 0.3], 0.3); for (const [c, r, w, h, d, ph] of [[[-0.7, 0.12, 0], [0.1, 0.1, 0.35], 1.0, 0.24, 1.9, 0], [[0.72, 0.2, -0.1], [0, -0.2, -0.45], 0.8, 0.22, 1.5, 2], [[0.05, -0.34, -0.1], [0, 0.3, 0], 0.8, 0.2, 1.4, 4]] as [V3, V3, number, number, number, number][]) { k.hingeAt(HINGE.gather, c, ph, 0.26); slab(k, c, r, w, h, d, 5); } k.still(); strand(k, [0.1, 0, 0.3], [-0.6, 0.1, 0.4]); strand(k, [0.1, 0, 0.3], [0.65, 0.18, 0.3]); return k.bake({ ao: 0.12 }); }
 /** Spinner: the Grinder's airborne kin, a spiked wheel turning face-on. */
 export function spinner() { const k = new Kit(409), c: V3 = [0, 0, 0]; core(k, [0, 0, 0.25], 0.55); k.hingeAt(HINGE.spinZ, c, 0, 4.2); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; k.group({ r: [0, 0, a] }, () => { slab(k, [0, 1.02, 0], [0, 0.2, 0.12], 0.98, 0.72, 0.9, 6); spike(k, [0, 1.66, 0], [0, 0, 0], 0.6, 0.24); }); } return k.still().bake({ ao: 0.14 }); }
+
+// ---------------------------------------------------------------- the swarm: few triangles, strong outlines
+/** One rough splinter, `h` tall about its own middle: a crooked four-sided crystal, eight faces. */
+const splinter = (k: Kit, p: V3, r: V3, w: number, h: number, hex: number) => k.of(STUFF.stone).gem(1, hex, { p, r, s: [w, h, w * 0.8], hard: true, jitter: 0.2 });
+
+/** Mite: five loose shards of salt and basalt tumbling round one spark. Built round the origin. */
+export function mite() {
+  const k = new Kit(441); k.of(STUFF.plain).gem(0.13, 0xff7cc6, { glow: 1, jitter: 0 });
+  const put: [number, V3, V3, number, number, number][] = [[0, [0.24, 0.05, 0.02], [0.2, 0.3, 0.4], 0.12, 0.3, BASALT], [1.4, [-0.22, 0.1, 0.05], [0.6, 0, -0.5], 0.13, 0.27, SALT], [2.9, [0.05, -0.1, 0.25], [1.1, 0.4, 0], 0.1, 0.31, SLATE], [4.1, [0, 0.2, -0.21], [-0.8, 0.2, 0.9], 0.11, 0.24, SALT], [5.2, [-0.12, -0.21, -0.14], [0.3, 0.9, 1.2], 0.12, 0.25, DEEP]];
+  put.forEach(([ph, p, r, w, h, hex], i) => { k.hingeAt(HINGE.orbit, [0, 0, 0], ph, 4.2 + (i % 3) * 1.1); splinter(k, p, r, w, h, hex); }); return k.still().bake();
+}
+/** Spitter: a slab of basalt, split down the middle, standing on three stone splints. The halves lean apart to charge a bolt between them. */
+export function spitter() {
+  const k = new Kit(442), H = 0.92;
+  for (let i = 0; i < 3; i++) { // three straight splints, set wide like a surveyor's stand
+    const a = i * 2.094 + 0.35, x = Math.sin(a), z = Math.cos(a); k.hingeAt(HINGE.stilt, [x * 0.24, H, z * 0.24], i * 2.094, 0.36);
+    k.of(STUFF.stone).bar([x * 0.2, H + 0.12, z * 0.2], [x * 0.78, 0, z * 0.78], 0.105, 0.04, i === 1 ? SLATE : BASALT, 4, { hard: true });
+    k.gem(1, SALT, { p: [x * 0.52, 0.42, z * 0.52], s: [0.1, 0.13, 0.1], hard: true });
+  }
+  k.still(); slab(k, [0, H, 0], [0, 0.3, 0], 0.72, 0.17, 0.66, 6, false);
+  for (const s of [-1, 1]) {
+    k.hingeAt(HINGE.fork, [s * 0.04, H + 0.1, 0], s, s * -0.4);
+    // one half of a standing slab: flat where it split, broken off square at the top, salt caked on the outer edge
+    const up = s > 0 ? 1.42 : 1.2; k.group({ p: [s * 0.015, H + 0.09, 0] }, () => {
+      const w = s * 0.27, D = 0.25, ring = (y: number, k0: number, k1: number): V3[] => [[0, y, D * k0], [w * k1, y, D * 0.8 * k0], [w * k1 * 0.94, y, -D * 0.85 * k0], [0, y, -D * k0]], q = ring(0, 0.82, 0.8), m = ring(up * 0.62, 1.05, 1.1), t = ring(up, 0.9, 0.72); t[0] = [0, up * 0.93, D * 0.9]; t[2] = [w * 0.66, up * 0.86, -D * 0.7];
+      const face = (a: V3, b: V3, c: V3, d: V3, hex: number) => k.of(STUFF.stone).sheet1([a, b, c, d], s > 0, hex);
+      for (let j = 0; j < 3; j++) { face(q[j]!, q[j + 1]!, m[j + 1]!, m[j]!, j === 1 ? SLATE : BASALT); face(m[j]!, m[j + 1]!, t[j + 1]!, t[j]!, j === 1 ? SALT : SLATE); } face(t[0]!, t[1]!, t[2]!, t[3]!, SALT);
+      const lit = (a: V3, b: V3, c: V3, d: V3, hex: number) => k.of(STUFF.plain).sheet1([a, b, c, d], s > 0, hex, 0.95); lit(q[3]!, q[0]!, m[0]!, m[3]!, 0xb3166f); lit(m[3]!, m[0]!, t[0]!, t[3]!, MAGENTA);
+      k.gem(1, 0xffa6d8, { p: [0, up * 0.8, 0], s: [0.035, 0.16, 0.12], glow: 1, jitter: 0 });
+    });
+  }
+  k.still(); k.of(STUFF.plain).gem(1, 0xff7cc6, { p: [0, H + 0.02, 0.3], s: [0.16, 0.09, 0.09], glow: 1, jitter: 0 }); return k.bake({ ao: 0.1 });
+}
+/** Lobber: a squat crown of leaning slabs round a hollow bowl. Slow, heavy, always sitting down. */
+export function lobber() {
+  const k = new Kit(443), N = 7;
+  for (let i = 0; i < N; i++) {
+    const a = i / N * 6.283, x = Math.sin(a), z = Math.cos(a), h = 1.02 + 0.3 * Math.sin(i * 2.3); k.hingeAt(HINGE.piston, [x, 0.4, z], i * 1.8, 0.025);
+    k.group({ r: [0, a, 0] }, () => { k.of(STUFF.stone).loft([[0.72, 0.36, 0.46, 0.06, h * 0.86], [1.12, 0.5, 0.38, 0, h]], i % 2 ? BASALT : SLATE, { r: [0.16, 0, 0], hard: true, jitter: 0.16 }); if (i % 2 === 0) k.sheet([[-0.36, h - 0.1, 0.88], [-0.34, h - 0.19, 1.26], [0.34, h - 0.19, 1.27], [0.36, h - 0.1, 0.9]], SALT); });
+  }
+  // the bowl, seen from inside, with heat in the bottom
+  k.still(); const at = (r: number, y: number, i: number): V3 => [Math.sin(i / 8 * 6.283) * r, y, Math.cos(i / 8 * 6.283) * r];
+  for (let i = 0; i < 8; i++) { k.of(STUFF.stone).sheet1([at(0.84, 0.92, i), at(0.84, 0.92, i + 1), at(0.42, 0.46, i + 1), at(0.42, 0.46, i)], true, DEEP); k.of(STUFF.plain).sheet1([at(0.42, 0.46, i), at(0.42, 0.46, i + 1), [0, 0.4, 0]], true, i % 2 ? 0xff8a3a : 0xffb45a, 1); }
+  k.of(STUFF.stone).cyl(0.95, 1.05, 0.3, 7, DEEP, { p: [0, 0.2, 0], hard: true });
+  for (const [x, y, z] of [[0.62, 0.52, 1.02], [-0.6, 0.46, 1.03], [0.02, 0.36, 1.2]] as V3[]) k.of(STUFF.plain).gem(0.12, MAGENTA, { p: [x, y, z], s: [1.6, 0.7, 0.7], glow: 1, jitter: 0 }); return k.bake({ ao: 0.14 });
+}
+/** What a Lobber throws: a lump of basalt split by its own heat. */
+export function burningRock() { const k = new Kit(444); k.of(STUFF.stone).rock(0.5, 0x3b2a26, { hard: true, s: [1.1, 0.9, 1], jitter: 0.25 }); for (let i = 0; i < 7; i++) { const a = i * 2.4, y = -0.75 + i * 0.25, r = Math.sqrt(1 - y * y); k.of(STUFF.plain).gem(0.2, i % 2 ? 0xff5a1e : 0xffa030, { p: [Math.sin(a) * r * 0.41, y * 0.36, Math.cos(a) * r * 0.37], glow: 1, jitter: 0 }); } return k.bake(); }
+/** A Spitter's bolt: white-hot sliver, magenta sheath, long thinning tail. Flies toward +z, nose at the origin. */
+export function bolt() {
+  const k = new Kit(445).of(STUFF.plain), o = { glow: 1, jitter: 0, hard: true }; k.gem(1, MAGENTA, { p: [0, 0, -0.55], s: [0.13, 0.13, 0.62], ...o }); k.gem(1, 0xffffff, { p: [0, 0.02, -0.34], s: [0.085, 0.15, 0.42], ...o });
+  k.cyl(0.1, 0.008, 2.6, 4, 0xe0187f, { p: [0, 0, -1.9], r: F, ...o }); return k.bake();
+}
 
 // ---------------------------------------------------------------- wreckage
 export function bitSlab() { const k = new Kit(411); slab(k, [0, 0, 0], [0.1, 0, 0], 0.8, 0.22, 0.6, 5); return k.bake(); }

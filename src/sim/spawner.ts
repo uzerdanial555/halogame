@@ -9,6 +9,7 @@ import * as C from './constants';
 import { rand } from './rng';
 import { distAt, gapAt, groundAt, kitesAt, speedAt, warnAt } from './ramp';
 import { bossAt, inBreather, isSky } from './worlds';
+import { ENTER, EXIT, Swarm } from './swarm';
 
 export type CellKind = ObstacleKind | 'scuttler' | 'roller' | 'hauler';
 export interface Cell {
@@ -105,7 +106,12 @@ export class Schedule {
   private prevT = 0;
   private prevJump = false;
 
-  constructor(readonly seed: number, readonly solo: boolean) {}
+  /** The swarms share the schedule's seed; their lobbers' rockets are laid into the rows here. */
+  readonly swarm: Swarm;
+
+  constructor(readonly seed: number, readonly solo: boolean) {
+    this.swarm = new Swarm(seed, solo);
+  }
 
   /** Generate every row arriving up to time t. */
   extend(t: number): void {
@@ -294,6 +300,13 @@ export class Schedule {
       beam(x, 2.4, shooter);
     }
     if (!rockets || t - C.ROCKET_FLIGHT < C.ROCKET_FROM) return;
+    const launch = t - C.ROCKET_FLIGHT;
+    for (const m of this.swarm.minute(Math.floor(launch / 60)).members) {
+      // Each lobber fires roughly every 5 s, once it has taken up its stand.
+      if (m.kind !== 'lobber' || launch < m.born + ENTER || launch > m.end - EXIT || r() > gapAt(t) / 5) continue;
+      this.addRocket(row, r, m.id, m.x, m.y + 1, m.z);
+      break;
+    }
     for (let slot = 0; slot < KITE_SLOTS && row.rockets.length < 1; slot++) {
       const shooter = kiteAt(this.seed, this.solo, slot, t - C.ROCKET_FLIGHT);
       if (!shooter || r() > gapAt(t) / 4.5) continue;

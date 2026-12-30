@@ -8,6 +8,7 @@ import { BIT, S, type Bit, type Fx } from './fx';
 import { GOLD, MAGENTA, TEAL } from './palettes';
 import { smooth } from './scenery';
 import { ENEMY_WIDTH } from '../sim/constants';
+import { Horde, inHorde } from './horde';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const EMITTERS = [-4, 0, 4] as const;
@@ -17,6 +18,8 @@ const GHOSTS = 6;
 /** Drawn as wide as they really are: modelled half-width at rest against the width that stops the truck. */
 const fitted = (kind: keyof typeof ENEMY_WIDTH, half: number) => ENEMY_WIDTH[kind] / 2 / half;
 const SKITTER = fitted('scuttler', 1.85), DARTER = fitted('scuttler', 1.3), GRINDER = fitted('roller', 1.96), SPINNER = fitted('roller', 1.7), BULWARK = fitted('hauler', 3.9);
+/** Beyond this many metres the big ones are drawn from their plainer models. */
+const FAR = 46;
 /** Height and depth shrink less than width, so they keep their presence. */
 const keep = (s: number, k = 0.5) => s + (1 - s) * k;
 /** Both phones must show the same craft for the same id. */
@@ -25,7 +28,7 @@ export const isHound = (id: number) => (Math.imul(id | 0, 2654435761) >>> 16) % 
 export class Foes {
   readonly group = new THREE.Group();
   private skitter: Pool; private grinder: Pool; private bulwark: Pool; private darter: Pool; private spinner: Pool; private hound: Pool; private shard: Pool; private anvil: Pool; private emit: Pool;
-  private pools: Pool[] = [];
+  private pools: Pool[] = []; readonly horde: Horde; private skitterFar: Pool; private grinderFar: Pool; private bulwarkFar: Pool; private shardFar: Pool;
   private low: Pool[]; private tall: Pool[]; private crate: Pool; private air: Record<'low' | 'tall' | 'crate', Pool>; private pick: Record<PickupKind, Pool>; private spear: Pool; private beams: Pool;
   // the boss's own small drama
   private seen = false; private entered = 9; private lit = 3; private bx = 0; private by = 13; private bz = -55; private dying = -1; private dieStage = 0; private leaving = -1;
@@ -34,7 +37,7 @@ export class Foes {
   /** beams: one slot per warning, so the burst leaves from where the sight line came */
   private beam = [0, 1, 2, 3, 4, 5].map(() => ({ t: 0, lx: 0, w: 4, x: 0, y: 10, z: -45, seen: -9, block: false })); private rocket: Pool;
   /** rockets: id, first progress and time seen (to tell when it will land), last trail position */
-  private fly = [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({ id: -1, p0: 0, t0: 0, x: 0, y: 0, z: 0 }));
+  private fly = [0, 1, 2, 3, 4, 5, 6, 7].map(() => ({ id: -1, p0: 0, t0: 0, x: 0, y: 0, z: 0, rock: false }));
   /** sideways speed of whatever is hopping, by id */
   private side = new Float32Array(64 * 3); private wide = new Map<Pool, number>();
 
@@ -43,6 +46,7 @@ export class Foes {
     const add = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const p = new Pool(g, m, n); this.group.add(p.mesh); this.pools.push(p); return p; };
     this.skitter = add(A.skitter(), foe, 12); this.grinder = add(A.grinder(), foe, 9); this.bulwark = add(A.bulwark(), foe, 4); this.darter = add(A.darter(), foe, 12); this.spinner = add(A.spinner(), foe, 9);
     this.hound = add(A.rotorHound(), foe, 8 + GHOSTS); this.shard = add(A.shardSkiff(), foe, 8 + GHOSTS); this.anvil = add(A.anvil(), boss, 1); this.emit = add(A.emitter(), boss, 3);
+    this.skitterFar = add(A.distant(A.skitter), foe, 12); this.grinderFar = add(A.distant(A.grinder), foe, 9); this.bulwarkFar = add(A.distant(A.bulwark), foe, 4); this.shardFar = add(A.distant(A.shardSkiff), foe, 8 + GHOSTS); this.horde = new Horde((g, n) => add(g, foe, n));
     this.low = [O.lowBags, O.lowWire, O.lowBar].map((f) => add(f(), solid, 26)); this.tall = [O.tallWall, O.tallTrap, O.tallTruck].map((f) => add(f(), solid, 26)); this.crate = add(O.crates(), solid, 26);
     this.air = { low: add(O.airLow(), solid, 20), tall: add(O.airTall(), solid, 20), crate: add(O.airCrate(), solid, 20) };
     this.pick = { core: add(O.pickCore(), gift, 24), magnet: add(O.pickPower('magnet'), gift, 3), overdrive: add(O.pickPower('overdrive'), gift, 3), doubleJump: add(O.pickPower('doubleJump'), gift, 3), shield: add(O.pickPower('shield'), gift, 3), repair: add(O.pickPower('repair'), gift, 3) };
@@ -51,14 +55,15 @@ export class Foes {
     this.wide.set(this.air.tall, 4); this.rocket = add(A.rocket(), foe, 8);
     this.spear = add(spear, gift, 8); this.beams = add(new Kit(9).cyl(0.5, 0.5, 1, 8, 0xffffff, { p: [0, 0, 0.5], r: [Math.PI / 2, 0, 0], glow: 1, jitter: 0, hard: true }).bake(), makeMaterial({ rim: 0, fogCap: 0.2 }), 8);
   }
-  reset() { this.seen = false; this.entered = 9; this.lit = 3; this.dying = -1; this.leaving = -1; this.lastN = 0; this.ghost.fill(0); for (const b of this.beam) { b.t = 0; b.seen = -9; } for (const f of this.fly) f.id = -1; }
+  reset() { this.horde.reset(); this.seen = false; this.entered = 9; this.lit = 3; this.dying = -1; this.leaving = -1; this.lastN = 0; this.ghost.fill(0); for (const b of this.beam) { b.t = 0; b.seen = -9; } for (const f of this.fly) f.id = -1; }
   /** Fill `w` metres centred on `x` with one or more copies, stretched only a little. */
   private fit(p: Pool, x: number, y: number, z: number, w: number, yaw: number, roll = 0, phase = 0) { const b = this.wide.get(p)!, n = Math.max(1, Math.round(w / b)), s = w / n / b, h = 0.72 + 0.28 * Math.min(1.1, s); for (let i = 0; i < n; i++) p.put(x - w / 2 + (i + 0.5) * w / n, y, z, yaw, 0, roll, s, h, h, 0, 0, phase + i); }
 
-  update(v: GameView, dt: number, slip: number, scroll: number, fx: Fx, dust: number) {
+  update(v: GameView, dt: number, slip: number, scroll: number, fx: Fx, dust: number, stand: (x: number, z: number) => number) {
     const t = U.uTime.value; for (const p of this.pools) p.begin();
     let big = false; this.findLeavers(v);
-    for (const e of v.enemies) { const z = -(e.z - slip); if (z > 9) continue; if (e.kind === 'moth') { big = true; this.boss(v, e.x, e.y, z, e.hp / e.maxHp, e.tell, e.sinceHit < 0.09 ? 1 - e.sinceHit / 0.12 : 0, dt, fx); } else this.foe(e, z, dt, t, fx, dust); }
+    this.horde.update(v, dt, slip, scroll, fx, dust, stand);
+    for (const e of v.enemies) { if (inHorde(e.kind)) continue; const z = -(e.z - slip); if (z > 9) continue; if (e.kind === 'moth') { big = true; this.boss(v, e.x, e.y, z, e.hp / e.maxHp, e.tell, e.sinceHit < 0.09 ? 1 - e.sinceHit / 0.12 : 0, dt, fx); } else this.foe(e, z, dt, t, fx, dust); }
     if (this.seen && !big && this.dying < 0 && this.leaving < 0 && !v.over) this.leaving = 0;
     if (this.leaving >= 0) { const k = this.leaving += dt; this.anvil.put(this.bx + k * k * 4, this.by + k * k * 8, this.bz - k * 24, -0.3 * smooth(0, 2, k), 0.2, -0.2 * smooth(0, 2, k), 1, 1, 1, 0, 0, 0, 0.5); if (k > 3) { this.leaving = -1; this.seen = false; } }
     if (this.dying >= 0) this.death(dt, scroll, fx, dust);
@@ -91,21 +96,21 @@ export class Foes {
     const ph = (e.id % 97) * 0.37, flash = e.sinceHit < 0.09 ? 1 - e.sinceHit / 0.12 : 0, x = e.x + (e.sinceHit < 0.12 ? Math.sin(e.sinceHit * 90) * 0.12 : 0), hurt = 1 - e.hp / e.maxHp;
     if (e.kind === 'scuttler') { // crouches and leans the way it will go, then springs
       const f = this.sideways(e, dt), hop = Math.sin(Math.min(1, f) * Math.PI * 0.5), wind = smooth(0, 0.7, e.tell) * (1 - Math.min(1, f * 4)), base = e.air ? Math.sin(t * 2.4 + ph) * 0.14 : 0, y = e.y - 1 + (e.air ? hop * 0.7 : hop * 1.4) + base;
-      if (e.air) this.darter.put(x, y + 0.75, z, e.tellDir * 0.3 * e.tell, wind * 0.3 - hop * 0.2, -e.tellDir * (wind * 0.35 + hop * 0.8), DARTER, keep(DARTER), keep(DARTER), flash, e.tell, ph, wind); else { this.skitter.put(x, y, z, e.tellDir * (0.2 * e.tell + hop * 0.4), -hop * 0.2, -e.tellDir * (wind * 0.16 + hop * 0.4), SKITTER, keep(SKITTER, 0.65), keep(SKITTER, 0.55), flash, e.tell, ph, wind); fx.shadow(e.x, z, 2.5 - hop * 0.6, 2.8 - hop, 0.6 - hop * 0.25); }
+      if (e.air) this.darter.put(x, y + 0.75, z, e.tellDir * 0.3 * e.tell, wind * 0.3 - hop * 0.2, -e.tellDir * (wind * 0.35 + hop * 0.8), DARTER, keep(DARTER), keep(DARTER), flash, e.tell, ph, wind); else { (z < -FAR ? this.skitterFar : this.skitter).put(x, y, z, e.tellDir * (0.2 * e.tell + hop * 0.4), -hop * 0.2, -e.tellDir * (wind * 0.16 + hop * 0.4), SKITTER, keep(SKITTER, 0.65), keep(SKITTER, 0.55), flash, e.tell, ph, wind); fx.shadow(e.x, z, 2.5 - hop * 0.6, 2.8 - hop, 0.6 - hop * 0.25); }
       fx.now(S.glow, x + 0.11, y + 0.64, z + 0.2, 0.95 + e.tell, MAGENTA, 0.32 + e.tell * 0.4);
       if (e.tell > 0.05 && e.tellDir) for (let i = 0; i < 3; i++) fx.now(S.chevron, e.x + e.tellDir * (1.9 + i * 0.85), 1.3 + y, z + 0.3, 0.55, i === Math.floor(t * 9) % 3 ? 0xffffff : MAGENTA, Math.min(1, e.tell * 2), 0.3, -e.tellDir * Math.PI / 2);
       if (!e.air && Math.random() < dt * 5 && z > -70) fx.emit(S.puff, e.x + rnd(-1.4, 1.4), 0.2, z, 0, 0.8, 0, 0.5, 0.2, 0.7, dust, 0.4, 0);
     } else if (e.kind === 'roller') {
       const open = 0.1 + 0.4 * Math.max(0, Math.sin(t * 2.6 + ph)) ** 3 + (e.sinceHit < 0.25 ? 0.5 : 0) + smooth(45, 12, -z) * 0.2;
       if (e.air) { this.spinner.put(x, 1.35 + Math.sin(t * 2 + ph) * 0.1, z, 0, 0.1, 0, SPINNER, SPINNER, keep(SPINNER), flash, e.tell, ph); fx.now(S.glow, x, 1.35, z - 0.2, 1.4 + open, MAGENTA, 0.45); }
-      else { this.grinder.put(x, e.y - 1 + Math.abs(Math.sin(t * 7 + ph)) * 0.08, z, Math.sin(t * 2 + ph) * 0.05, 0, 0, GRINDER, 0.94, 0.94, flash, e.tell, ph, open); fx.shadow(e.x, z, 2.9, 3.4, 0.65); fx.now(S.glow, x, 1.25, z - 0.9, 1.5 + open, MAGENTA, 0.3 + open * 0.4); if (Math.random() < dt * 16 && z > -80) { fx.emit(S.dust, e.x + rnd(-1.3, 1.3), 0.4, z - 1, 0, 1.4, -2, 0.7, 0.4, 1.6, dust, 0.5, 0); if (Math.random() < 0.4) fx.sparks(1, e.x + rnd(-1, 1), 0.2, z + 0.8, 0xffb05a, 6); } }
+      else { (z < -FAR ? this.grinderFar : this.grinder).put(x, e.y - 1 + Math.abs(Math.sin(t * 7 + ph)) * 0.08, z, Math.sin(t * 2 + ph) * 0.05, 0, 0, GRINDER, 0.94, 0.94, flash, e.tell, ph, open); fx.shadow(e.x, z, 2.9, 3.4, 0.65); fx.now(S.glow, x, 1.25, z - 0.9, 1.5 + open, MAGENTA, 0.3 + open * 0.4); if (Math.random() < dt * 16 && z > -80) { fx.emit(S.dust, e.x + rnd(-1.3, 1.3), 0.4, z - 1, 0, 1.4, -2, 0.7, 0.4, 1.6, dust, 0.5, 0); if (Math.random() < 0.4) fx.sparks(1, e.x + rnd(-1, 1), 0.2, z + 0.8, 0xffb05a, 6); } }
     } else if (e.kind === 'hauler') {
-      this.bulwark.put(x, e.y - 1.8 + Math.sin(t * 5) * 0.04, z, 0, Math.sin(t * 2.5) * 0.012, Math.sin(t * 2.5 + 1) * 0.014, BULWARK, keep(BULWARK, 0.7), keep(BULWARK), flash, e.tell, ph, hurt); fx.shadow(e.x, z, 6.4, 6, 0.7); fx.now(S.glow, x + 0.3, 2.05, z + 1.5, 1.5 + hurt * 2.2, MAGENTA, 0.36 + hurt * 0.3);
+      (z < -FAR ? this.bulwarkFar : this.bulwark).put(x, e.y - 1.8 + Math.sin(t * 5) * 0.04, z, 0, Math.sin(t * 2.5) * 0.012, Math.sin(t * 2.5 + 1) * 0.014, BULWARK, keep(BULWARK, 0.7), keep(BULWARK), flash, e.tell, ph, hurt); fx.shadow(e.x, z, 6.4, 6, 0.7); fx.now(S.glow, x + 0.3, 2.05, z + 1.5, 1.5 + hurt * 2.2, MAGENTA, 0.36 + hurt * 0.3);
       if (e.sinceHit < 0.03) fx.chunk(BIT.plate, x + rnd(-2, 2), rnd(1.5, 3.4), z + 2, rnd(-4, 4), rnd(3, 8), rnd(2, 6), rnd(0.6, 1.3), 1.4, 0.2); if (Math.random() < dt * 8) fx.emit(S.dust, e.x + rnd(-2, 2), 0.4, z + 1, 0, 1, 0, 0.9, 0.5, 1.8, 0xcfc7b6, 0.4, 0);
     } else { // gunships bank into their drift; both kinds steady themselves before they fire
       const hound = isHound(e.id), bank = Math.cos(t * 0.7 + ph) * 0.24 * (1 - e.tell * 0.7), wob = hurt > 0.4 ? Math.sin(t * 13 + ph) * 0.09 * hurt : 0;
       if (hound) { this.hound.put(x, e.y, z, -bank * 0.5, 0.2 - e.tell * 0.12 + wob, bank + wob, 1.55, 1.55, 1.55, flash, 0, ph); for (const s of [-1, 1]) fx.now(S.ring, x + s * 2.5 * Math.cos(bank), e.y + 0.85 + s * bank * 2.4, z + 0.2, 1.3, 0xb9c0c4, 0.18, 0.2, bank, 1); if (hurt > 0.4 && Math.random() < dt * 14) fx.emit(S.puff, x + 2.4, e.y + 0.6, z, rnd(-0.5, 0.5), 1.4, 0, 0.8, 0.3, 1.2, 0x47423f, 0.55, 0, 0.4); }
-      else this.shard.put(x, e.y, z, -bank * 0.7, 0.42 - e.tell * 0.2, bank * 1.2 + wob, 1.6, 1.6, 1.6, flash, 0, ph, smooth(0, 0.8, e.tell));
+      else (z < -FAR ? this.shardFar : this.shard).put(x, e.y, z, -bank * 0.7, 0.42 - e.tell * 0.2, bank * 1.2 + wob, 1.6, 1.6, 1.6, flash, 0, ph, smooth(0, 0.8, e.tell));
       const cy = hound ? e.y - 0.62 : e.y - 0.4; fx.now(S.glow, x, cy, z + 2.2, (hound ? 1.2 : 2.0) + e.tell * 2.4 + Math.sin(t * 5 + ph) * 0.12, MAGENTA, 0.55 + e.tell * 0.4);
       if (e.tell > 0) { fx.now(S.bracket, x, cy, z + 2.5, 5.2 - e.tell * 2.6, MAGENTA, e.tell, 0.2, e.tell * 0.8); for (let i = 0; i < 4; i++) { const a = i * 1.57 + t * 7, q = (1 - (t * 2.2 + i * 0.25) % 1) * 1.9; fx.now(S.streak, x + Math.cos(a) * q, cy + Math.sin(a) * q, z + 2.5, 0.09, 0xffb5de, e.tell, 1, a + Math.PI, 5); } }
       if (!e.air && e.y < 14) fx.shadow(e.x, z, 6, 4, 0.2); if (hound && z > -55 && Math.random() < dt * 5) fx.emit(S.dust, e.x + rnd(-3, 3), 0.3, z, rnd(-3, 3), 0.5, rnd(-2, 2), 0.8, 0.5, 2.0, dust, 0.28, 0);
@@ -136,13 +141,14 @@ export class Foes {
   // ------------------------------------------------------------ rockets: grey smoke, orange flame, red and white ring. Never magenta
   private rockets(v: GameView, dt: number, t: number, fx: Fx) {
     for (const r of v.rockets) {
-      const f = this.fly[r.id % this.fly.length]!, x = r.x, y = r.y, z = -r.z; if (f.id !== r.id) { f.id = r.id; f.p0 = r.progress; f.t0 = v.time; f.x = x; f.y = y; f.z = z; }
+      const f = this.fly[r.id % this.fly.length]!, x = r.x, y = r.y, z = -r.z; if (f.id !== r.id) { f.id = r.id; f.p0 = r.progress; f.t0 = v.time; f.x = x; f.y = y; f.z = z; f.rock = this.horde.threw(x, y, -z); }
       const rate = v.time - f.t0 > 0.05 ? (r.progress - f.p0) / (v.time - f.t0) : 0.45, left = Math.max(0, (1 - r.progress) / Math.max(0.1, rate));
       // the ring rides on the road toward the spot, and is level with the truck as the rocket lands
       const gz = -Math.min(90, left * v.speed), dx = r.targetX - x, dy = 0.2 - y, dz = -z, l = Math.hypot(dx, dz) || 1, near = 1 - Math.min(1, left / 1.6), blink = 0.75 + 0.25 * Math.sin(t * (10 + near * 22));
-      this.rocket.put(x, y, z, Math.atan2(dx, dz) + Math.PI, Math.atan2(dy, l), t * 7, 1.5, 1.5, 1.5, r.sinceHit < 0.1 ? 1 - r.sinceHit / 0.12 : 0);
+      if (f.rock) { this.horde.rock.put(x, y, z, t * 4, t * 5.5, 0, 1.5, 1.5, 1.5, r.sinceHit < 0.1 ? 1 - r.sinceHit / 0.12 : 0); if (dt > 0 && Math.random() < 0.7) fx.emit(S.glow, x + rnd(-0.4, 0.4), y, z, rnd(-1, 1), rnd(-1, 2), 0, 0.6, 0.2, 0.05, 0xffb45a, 1, 1, 0.3, 5); }
+      else this.rocket.put(x, y, z, Math.atan2(dx, dz) + Math.PI, Math.atan2(dy, l), t * 7, 1.5, 1.5, 1.5, r.sinceHit < 0.1 ? 1 - r.sinceHit / 0.12 : 0);
       const bx = x - dx / l * 1.1, by = y - dy / l * 1.1, bz = z - dz / l * 1.1; fx.now(S.glow, bx, by, bz, 1.5 + Math.random() * 0.4, 0xff8a2a, 1); fx.now(S.glow, bx, by, bz, 0.6, 0xfff0c0, 1);
-      const step = Math.hypot(x - f.x, y - f.y, z - f.z), n = Math.min(5, Math.ceil(step / 0.9)); if (dt > 0) { for (let i = 0; i < n; i++) { const k = i / n; fx.emit(S.puff, bx + (f.x - x) * k, by + (f.y - y) * k, bz + (f.z - z) * k, rnd(-0.4, 0.4), rnd(0, 0.6), rnd(-0.4, 0.4), rnd(0.9, 1.4), 0.35, rnd(1.1, 1.6), i % 3 ? 0xe4ded4 : 0xb8b0a8, 0.7, 0, 0.25, -0.2, 1); } f.x = x; f.y = y; f.z = z; }
+      const step = Math.hypot(x - f.x, y - f.y, z - f.z), n = f.rock ? Math.min(3, Math.ceil(step / 1.6)) : Math.min(5, Math.ceil(step / 0.9)); if (dt > 0) { for (let i = 0; i < n; i++) { const k = i / n; fx.emit(S.puff, bx + (f.x - x) * k, by + (f.y - y) * k, bz + (f.z - z) * k, rnd(-0.4, 0.4), rnd(0, 0.6), rnd(-0.4, 0.4), f.rock ? 0.6 : rnd(0.6, 0.95), 0.32, f.rock ? 0.9 : rnd(0.85, 1.2), f.rock ? 0x5a4a42 : i % 3 ? 0xe4ded4 : 0xb8b0a8, f.rock ? 0.5 : 0.55, 0, 0.25, -0.2, 1); } f.x = x; f.y = y; f.z = z; }
       const R = r.radius; fx.now(S.target, r.targetX, 0.09, gz, R, 0xe8281c, blink, 0, t * 1.2); fx.now(S.target, r.targetX, 0.1, gz, R * (1.02 + 1.1 * (1 - near) * (1 - (t * 1.3) % 1)), 0xffffff, 0.35 * (t * 1.3 % 1), 0, -t); fx.now(S.glow, r.targetX, 1.6, gz, 0.22, 0xff4a2a, 0.75 * blink, 1, Math.PI / 2, 9);
     }
   }
@@ -187,6 +193,7 @@ export class Foes {
 
   // ------------------------------------------------------------ kills
   kill(kind: EnemyKind, x: number, y: number, z: number, fx: Fx, dust: number, air: boolean) {
+    if (inHorde(kind)) return this.horde.kill(kind, x, y, z, fx);
     let hound = false; if (kind === 'kite') for (let i = 0; i < this.lastN; i++) { const o = i * 5, L = this.last; if (Math.hypot(L[o + 1]! - x, L[o + 2]! - y, L[o + 3]! - z) < 3) { L[o + 3] = 999; hound = isHound(L[o]!); } }
     z = -z; const salt = (n: number, r: number, h: number) => { for (let i = 0; i < n * fx.density; i++) fx.emit(S.dust, x + rnd(-r, r), h + rnd(-r, r) * 0.5, z + rnd(-r, r) * 0.5, rnd(-3, 3), rnd(0.5, 3), rnd(-2, 2), rnd(0.6, 1.3), 0.4, rnd(1.2, 2.4), 0xe6dfd0, 0.6, 0, 0.8, 1.5, 1.5); };
     if (kind === 'moth') { this.dying = 0; this.dieStage = 0; this.bx = x; this.by = y; this.bz = z; return; }

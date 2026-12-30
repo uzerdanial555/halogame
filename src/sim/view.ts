@@ -15,10 +15,10 @@ export function createView(): GameView {
     intensity: 0, bossActive: false, lift: 0,
     skiff: { x: 0, y: 0, vy: 0, vx: 0, shield: 0, shieldCooldown: 0, mercy: 0 },
     gun: { yaw: 0, pitch: 0, firing: false, heat: 0, lockedTarget: null },
-    hull: C.MAX_HULL, maxHull: C.MAX_HULL, cores: 0, harpoons: 0,
+    hull: C.MAX_HULL, maxHull: C.MAX_HULL, sinceHurt: 999, healing: false, swarm: 0, wave: 0, cores: 0, harpoons: 0,
     power: { magnet: 0, overdrive: 0, doubleJump: 0 },
     score: 0, combo: 1, comboTimer: 0, over: false,
-    obstacles: [], enemies: [], pickups: [], strikes: [], rockets: [], harpoonsInFlight: [],
+    obstacles: [], enemies: [], pickups: [], strikes: [], rockets: [], bolts: [], harpoonsInFlight: [],
   };
   pools.set(view, { obstacles: [], pickups: [], strikes: [], harpoons: [] });
   return view;
@@ -56,7 +56,15 @@ export function updateView(s: SimState, view: GameView): void {
   const vg = view.gun;
   vg.yaw = g.yaw; vg.pitch = g.pitch; vg.firing = g.firing; vg.heat = g.heat;
   vg.lockedTarget = g.target || null;
-  view.hull = d.hull; view.cores = g.cores; view.harpoons = g.harpoons;
+  view.hull = d.hull;
+  view.sinceHurt = d.calm * C.DT;
+  view.healing = d.calm > C.HEAL_DELAY_TICKS && d.hull > 0 && d.hull < C.MAX_HULL;
+  const w = s.noSwarm ? null : s.schedule.swarm.waveAt(t);
+  view.wave = w ? w.wave : s.tick < 3 * C.HZ ? 0 : view.wave;
+  // 0 in a lull, climbing through the build to 1 at the peak, and back as it thins.
+  view.swarm = !w || t < w.build ? 0 : t < w.peak ? (t - w.build) / (w.peak - w.build) : t < w.thin ? 1 : (w.end - t) / (w.end - w.thin);
+  view.bolts = s.bolts;
+  view.cores = g.cores; view.harpoons = g.harpoons;
   view.power.magnet = d.magnet; view.power.overdrive = d.overdrive; view.power.doubleJump = d.doubleJump;
   view.score = scoreOf(s); view.combo = s.combo; view.comboTimer = s.comboT; view.over = s.over;
   view.enemies = s.enemies; view.rockets = s.rockets;

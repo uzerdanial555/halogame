@@ -77,23 +77,25 @@ describe('the sky world', () => {
   it('scripts hook, shoot-down and crash landing without costing hull', () => {
     const s = createSim(2, { startTime: 100 }), view = createView(), input = emptyInput();
     const at: Record<string, number> = {};
-    let hullAtExit = 0, hullAfter = 0, lastLift = 0, outside = 0;
+    let hullAtExit = 0, hullAfter = 0, hitsAtExit = 0, lastLift = 0, outside = 0;
     while (s.tick < 190 * 60) {
       botDrive(s, input); botGun(s, input); step(s, input, input);
       for (const e of s.events) {
         if (e.type === 'hookOn' || e.type === 'heliDown' || e.type === 'crashLand') at[e.type] = s.tick / 60;
         if (e.type === 'heliDown') hullAtExit = s.driver.hull;
+        if (e.type === 'hullHit' && s.tick > 177 * 60 && s.tick <= 184 * 60) hitsAtExit++;
       }
       s.events.length = 0; s.out.length = 0;
       updateView(s, view);
       if (view.lift !== lastLift && view.worldBlend === 0) outside++;
       lastLift = view.lift;
       if (s.tick === 184 * 60) hullAfter = s.driver.hull;
-      if (s.tick < 176 * 60) s.driver.hull = 3;
+      if (s.tick < 176 * 60) s.driver.hull = 100;
     }
     expect(at).toEqual({ hookOn: 117, heliDown: 177, crashLand: 182.5 });
     expect(hullAtExit).toBeGreaterThan(0);
-    expect(hullAfter).toBe(hullAtExit);
+    expect(hullAfter).toBeGreaterThanOrEqual(hullAtExit); // health may refill, never drop
+    expect(hitsAtExit).toBe(0);
     expect(outside).toBe(0);
   });
 
@@ -143,7 +145,7 @@ describe('co-op in the sky', () => {
     const { hub, host, guest, link } = await pair();
     start(hub, host, guest);
     const alive = (seconds: number, peers: (typeof host)[]): void => {
-      for (let i = 0; i < seconds; i++) { host.s.sim.driver.hull = 3; run(hub, peers, 1); }
+      for (let i = 0; i < seconds; i++) { host.s.sim.driver.hull = 100; run(hub, peers, 1); }
     };
     alive(119, [host, guest]);
     let compared = 0;

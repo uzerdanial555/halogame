@@ -2,7 +2,7 @@ import type { Role } from '../contract';
 import type { SimMsg } from '../sim/sim';
 import type { Snapshot } from '../sim/snapshot';
 
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 export type Body =
   | { t: 'hello'; v: number }
@@ -15,7 +15,7 @@ export type Body =
   | { t: 'skip' } | { t: 'cut'; left: number }
   | { t: 'pause' } | { t: 'resume' } | { t: 'bye' }
   | { t: 'rematch'; game: number; seed: number; role: Role }
-  | { t: 'ev'; ev: SimMsg }
+  | { t: 'ev'; evs: SimMsg[] }
   | { t: 'over'; score: number; bonus: number; kills: number; tick: number }
   // Unreliable streams
   | { t: 'drive'; tick: number; d: number[]; bonus: number; combo: number; comboT: number; kills: number }

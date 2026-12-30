@@ -68,7 +68,7 @@ void main(){
   vec4 fx = uFx;
   #endif
   vec3 p = position, n = normal;
-  float t = uTime + fx.z, pose = fx.w;
+  float t = uTime + fx.z, fly = step(1.5, fx.w), pose = fx.w - 2.0 * fly; // pose + 2 = the same, in the air
   int k = int(aPivot.w + 0.5);
   if (k > 0) {
     vec3 o = p - aPivot.xyz; float a = 0.0, ph = aAnim.x, amp = aAnim.y;
@@ -111,6 +111,13 @@ void main(){
     else if (k == 13) { float w = max(o.y, 0.0); w *= w * amp; o.z += w * (0.5 + pose * 1.6 + sin(t * 21.0 + ph) * 0.22 * (0.4 + pose)); o.x += w * sin(t * 17.0) * 0.18 * (0.4 + pose); }
     else if (k == 15) { o *= 1.0 - step(ph, pose); o.y += sin(t * 1.7 + ph * 9.0) * amp; }
     else if (k == 16) { vec3 dr = aPivot.xyz / max(length(aPivot.xyz), 0.01); o += dr * amp * (1.0 - pose) * (0.75 + 0.25 * sin(t * 2.6 + ph)); a = sin(t * 1.9 + ph) * 0.13 * (1.0 - pose); o.xy = rot(a) * o.xy; n.xy = rot(a) * n.xy; }
+    else if (k == 17) { a = amp * pose + sin(t * 47.0 + ph) * 0.02 * pose; o.xy = rot(a) * o.xy; n.xy = rot(a) * n.xy; }
+    else if (k == 18) {
+      float gait = t * 11.0 + ph, go = (1.0 - pose) * (1.0 - fly), low = smoothstep(0.15, 0.9, -o.y);
+      a = sin(gait) * amp * go + fly * (0.55 + 0.12 * sin(t * 2.3 + ph)); o.yz = rot(a) * o.yz; n.yz = rot(a) * n.yz;
+      o.y += max(0.0, cos(gait)) * 0.3 * go * low; o.xz *= 1.0 + 0.16 * pose * low;
+    }
+    else if (k == 19) { a = t * amp + ph; o.xz = rot(a) * o.xz; n.xz = rot(a) * n.xz; a = t * amp * 0.63 + ph * 1.7; o.yz = rot(a) * o.yz; n.yz = rot(a) * n.yz; }
     else if (k == 14) { a = t * amp + ph; o.xz = rot(a) * o.xz; n.xz = rot(a) * n.xz; }
     p = aPivot.xyz + o;
   }

@@ -54,7 +54,17 @@ export class Sfx {
       case 'explosion': {
         const g = e.big ? 1 : 0.55, p = Math.max(-0.7, Math.min(0.7, e.x / 12)); this.hit(this.s.boom, 0.95 * g, e.big ? 0.85 : 1.3, p); this.hiss('lowpass', e.big ? 2400 : 3000, 110, e.big ? 0.95 : 0.4, 0.62 * g, { pan: p }); this.hiss('bandpass', 1500, 500, 0.18, 0.3 * g, { pan: p }); break;
       }
+      case 'boltFire': if (t - this.spitAt > 0.05) { this.spitAt = t; const p = side(e.x), g = Math.max(0.35, 1 - e.z / 90); this.tone('triangle', 1250, 330, 0.13, 0.27 * g, { pan: p, atk: 0.002 }); this.tone('square', 640, 190, 0.1, 0.1 * g, { pan: p, cut: 2400 }); this.hit(this.s.slap, 0.4 * g, 1.7, p); } break;
+      case 'healStart': this.tone('sine', 392, 523, 0.3, 0.1, { atk: 0.05 }); break;
+      case 'healFull': [523, 659, 988].forEach((f, i) => this.tone('triangle', f, f, 0.3, 0.13, { at: i * 0.07 })); this.hit(this.s.clank, 0.16, 1.2, 0, 0.05); break;
+      case 'waveStart': this.hit(this.s.roll, 0.55, 0.8); this.hit(this.s.boom, 0.6, 0.8); this.tone('sawtooth', 147, 220, 1.2, 0.13, { cut: 800, atk: 0.7 }); this.tone('sawtooth', 220, 330, 1.2, 0.08, { cut: 1100, atk: 0.8 }); break;
+      case 'waveClear': this.hit(this.s.boom, 0.6, 1); this.hiss('highpass', 5200, 1800, 1.3, 0.1, { atk: 0.01 }); this.tone('triangle', 294, 294, 0.5, 0.13); this.tone('triangle', 440, 440, 0.9, 0.13, { at: 0.14 }); break;
       case 'kill':
+        if (e.kind === 'mite') { // dozens a minute: a light crack of salt, never a pile-up
+          if (t - this.crackAt > 0.045) { this.crackAt = t; const p = side(e.x), near = e.z < 1.5; this.hit(this.s.slap, near ? 0.42 : 0.2, 1.5 + Math.random() * 0.7, p); this.hiss('bandpass', near ? 1700 : 3600, near ? 700 : 2200, 0.09, near ? 0.26 : 0.12, { pan: p }); } break;
+        }
+        if (e.kind === 'spitter') { const p = side(e.x); this.tone('triangle', 880, 210, 0.22, 0.13, { pan: p }); for (let i = 0; i < 3; i++) this.hit(this.s.slap, 0.3, 1.1 + Math.random() * 0.5, p, i * 0.05); this.hit(this.s.clank, 0.18, 0.8, p); break; }
+        if (e.kind === 'lobber') { const p = side(e.x); this.hit(this.s.boom, 0.7, 1.1, p); this.hiss('lowpass', 2200, 200, 0.5, 0.4, { pan: p }); for (let i = 0; i < 4; i++) this.hit(this.s.slap, 0.35, 0.6 + Math.random() * 0.3, p, 0.06 + i * 0.08); break; }
         this.tone('triangle', 660, 990, 0.1, 0.12, { at: 0.02 });
         if (e.kind === 'scuttler') for (let i = 0; i < 4; i++) this.hit(this.s.slap, 0.25, 1.4 + Math.random() * 0.6, 0, 0.05 + i * 0.05);
         else if (e.kind === 'roller') { this.hit(this.s.clank, 0.42, 0.5); this.hit(this.s.clank, 0.26, 0.75, 0, 0.13); }
@@ -62,7 +72,10 @@ export class Sfx {
         else if (e.kind === 'hauler') { this.hit(this.s.boom, 0.9, 0.7, 0, 0.1); for (let i = 0; i < 5; i++) this.hit(this.s.clank, 0.3, 0.35 + Math.random() * 0.3, 0, 0.1 + i * 0.12); }
         else { for (let i = 0; i < 3; i++) this.hit(this.s.boom, 0.8, 1.2 - i * 0.12, 0, 0.12 + i * 0.4); this.tone('sawtooth', 420, 60, 2.4, 0.2, { cut: 1200 }); this.hit(this.s.boom, 1, 0.6, 0, 2.6); this.hiss('lowpass', 1800, 90, 1.6, 0.6, { at: 2.6 }); }
         break;
-      case 'hullHit': this.hit(this.s.boom, 1, 1.05); this.tone('triangle', 250, 125, 0.2, 0.45, { atk: 0.002 }); this.hit(this.s.clank, 0.55, 0.45); this.hiss('bandpass', 900, 200, 0.4, 0.5); this.tone('square', 185, 92, 0.38, 0.15, { cut: 1100, at: 0.06 }); if (e.hull === 1) for (let i = 0; i < 3; i++) this.tone('square', 740, 700, 0.09, 0.09, { at: 0.45 + i * 0.16, cut: 2400 }); break;
+      case 'hullHit': if (e.amount < 20) { // a chip off the side it came from
+        const p = Math.max(-0.8, Math.min(0.8, (e.fromX - v.skiff.x) / 9)); this.hit(this.s.clank, 0.34, 1.05 + Math.random() * 0.3, p); this.hit(this.s.slap, 0.4, 0.7, p); this.tone('triangle', 330, 170, 0.09, 0.28, { atk: 0.001, pan: p }); this.hiss('bandpass', 3400, 1300, 0.09, 0.2, { pan: p }); break;
+      }
+      this.hit(this.s.boom, 1, 1.05); this.tone('triangle', 250, 125, 0.2, 0.45, { atk: 0.002 }); this.hit(this.s.clank, 0.55, 0.45); this.hiss('bandpass', 900, 200, 0.4, 0.5); this.tone('square', 185, 92, 0.38, 0.15, { cut: 1100, at: 0.06 }); if (e.hull < v.maxHull * 0.25) for (let i = 0; i < 3; i++) this.tone('square', 740, 700, 0.09, 0.09, { at: 0.45 + i * 0.16, cut: 2400 }); break;
       case 'pickup':
         if (e.kind === 'core') { const f = 587 * Math.pow(2, [0, 2, 4, 7, 9][v.cores % 5]! / 12); this.tone('sine', f, f, 0.16, 0.17); this.tone('sine', f * 2, f * 2, 0.22, 0.08, { at: 0.03 }); }
         else { const base = { magnet: 330, overdrive: 440, doubleJump: 392, shield: 349, repair: 294 }[e.kind]; [1, 1.25, 1.5, 2].forEach((k, i) => this.tone('triangle', base * k, base * k, 0.22, 0.14, { at: i * 0.055 })); this.hiss('highpass', 2500, 6000, 0.3, 0.07, { atk: 0.1 }); }
@@ -82,6 +95,25 @@ export class Sfx {
       case 'gameOver': this.hit(this.s.boom, 1, 0.55); this.hiss('lowpass', 2000, 70, 1.8, 0.6); this.tone('sawtooth', 170, 34, 1.7, 0.2, { cut: 700 }); break;
     }
   }
+
+  private spitAt = 0; private crackAt = 0; private beatAt = 0; private near = new Map<number, number>(); private bed: { rumble: GainNode; rf: BiquadFilterNode; growl: GainNode; heal: GainNode; h1: OscillatorNode; h2: OscillatorNode } | null = null;
+  /** Things that follow the state of play rather than single events: whistles, the swarm's rumble, healing, the heartbeat. */
+  watch(v: GameView, on: boolean, dread: number, calm: boolean) {
+    const c = this.c, t = c.currentTime, s = this.near; if (!this.bed) {
+      if (!on) return; const n = c.createBufferSource(), rf = c.createBiquadFilter(), rumble = c.createGain(), growl = c.createGain(), g1 = c.createOscillator(), g2 = c.createOscillator(), gf = c.createBiquadFilter(), heal = c.createGain(), h1 = c.createOscillator(), h2 = c.createOscillator();
+      n.buffer = this.s.noise; n.loop = true; rf.type = 'lowpass'; rf.frequency.value = 160; rumble.gain.value = growl.gain.value = heal.gain.value = 0; n.connect(rf).connect(rumble).connect(this.out);
+      g1.type = g2.type = 'sawtooth'; g1.frequency.value = 131; g2.frequency.value = 138; gf.type = 'lowpass'; gf.frequency.value = 420; g1.connect(gf); g2.connect(gf); gf.connect(growl).connect(this.out); h1.type = 'sine'; h2.type = 'triangle'; h1.connect(heal); h2.connect(heal); heal.connect(this.out); for (const o of [g1, g2, h1, h2]) o.start(); n.start(); this.bed = { rumble, rf, growl, heal, h1, h2 };
+    }
+    const b = this.bed, set = (p: AudioParam, x: number, tc = 0.12) => p.setTargetAtTime(x, t, tc), k = Math.max(0, Math.min(1, v.hull / v.maxHull));
+    set(b.rumble.gain, on ? dread * 0.5 : 0, 0.25); set(b.rf.frequency, 130 + dread * 240, 0.3); set(b.growl.gain, on ? dread * dread * 0.05 : 0, 0.3);
+    set(b.heal.gain, on && v.healing ? 0.05 : 0, 0.07); set(b.h1.frequency, 262 * Math.pow(2, k * 1.17), 0.05); set(b.h2.frequency, 393 * Math.pow(2, k * 1.17), 0.05);
+    // two knocks, quicker as it gets worse; pitched to carry on a phone speaker
+    if (on && k < 0.3 && t > this.beatAt) { const g = (calm ? 0.45 : 1) * (0.35 + (0.3 - k)); this.beatAt = t + 0.87 - (0.3 - k) * 0.8; for (const [at, f, q] of [[0, 150, 1], [0.2, 128, 0.7]] as const) { this.tone('triangle', f, f * 0.62, 0.13, g * q, { at, atk: 0.006 }); this.hit(this.s.taiko, g * q * 0.55, 0.8, 0, at); } }
+    if (!on) { s.clear(); return; }
+    for (const q of v.bolts) { const was = s.get(q.id); s.set(q.id, q.z); if (was !== undefined && was > 1.5 && q.z <= 1.5) { const dx = q.x - v.skiff.x; if (Math.abs(dx) < 5.5 && Math.abs(dx) > 0.9 && t - this.passAt > 0.05) { this.passAt = t; const p = Math.max(-0.8, Math.min(0.8, dx / 3)); this.tone('sine', 2500, 820, 0.2, 0.2, { pan: p, atk: 0.03 }); this.hiss('bandpass', 3800, 1100, 0.2, 0.42, { pan: p, atk: 0.04, q: 2.2 }); } } }
+    if (s.size > v.bolts.length + 24) for (const id of s.keys()) { let live = false; for (const q of v.bolts) if (q.id === id) { live = true; break; } if (!live) s.delete(id); }
+  }
+  private passAt = 0;
 
   /** Timed cues for the airdrop, each fired once as the countdown passes it. */
   private dropAt = 99;

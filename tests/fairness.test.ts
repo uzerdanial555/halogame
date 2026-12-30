@@ -50,7 +50,8 @@ describe('fairness', () => {
       for (let seed = 1; seed <= 60; seed++) {
         const w = observe(seed, start, TICKS, false);
         const path = route(w, solve(w));
-        const sim = createSim(seed, { startTime: start });
+        // The road alone: bolts and mites are outside the no-hit guarantee (Revision 4).
+        const sim = createSim(seed, { startTime: start, noSwarm: true });
         const input = emptyInput();
         for (let k = 1; k <= TICKS; k++) {
           const ahead = path[Math.min(TICKS, k + 5)].x;

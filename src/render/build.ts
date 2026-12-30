@@ -22,6 +22,9 @@ export const HINGE = {
   /** turns about its own upright axis, for dishes, beams and mast heads */ spinY: 14,
   /** plate that breaks away once the pose value passes `phase` */ shed: 15,
   /** floating plate: drifts out from the origin by `amp`, pulled in tight as the pose value rises */ gather: 16,
+  /** tine of a fork: leans out by `amp` as the pose value rises, and hums while it is open */ fork: 17,
+  /** straight leg hung from a hip: strides and lifts, stands still as the pose value rises, trails when flying */ stilt: 18,
+  /** loose shard tumbling round a point on two axes at once */ orbit: 19,
 } as const;
 export type HingeKind = (typeof HINGE)[keyof typeof HINGE];
 
@@ -195,6 +198,12 @@ export class Kit {
       v.push(...pts[0]!, ...pts[i + 1]!, ...pts[i]!);
     }
     return this.add(raw(v), hex, o);
+  }
+
+  /** One-sided polygon fan with crisp faces, wound the other way when `flip` is set. */
+  sheet1(pts: readonly V3[], flip: boolean, hex: number, glow = 0) {
+    const v: number[] = []; for (let i = 1; i + 1 < pts.length; i++) v.push(...pts[0]!, ...(flip ? pts[i]! : pts[i + 1]!), ...(flip ? pts[i + 1]! : pts[i]!));
+    return this.add(raw(v), hex, { hard: true, jitter: glow ? 0 : 0.14, glow });
   }
 
   get tris() { return this.pos.length / 9; }

@@ -71,6 +71,20 @@ export class Scenery {
     this.gate.end(); this.doors.end();
   }
 
+  /** How high something stands if it is on top of a prop here, 0 for open ground. `z` is metres ahead. */
+  top(w: WorldId, dist: number, x: number, z: number, detail: number) {
+    let y = 0; const side = x < 0 ? -1 : 1;
+    for (const { def, salt } of this.slots[w]) {
+      if (!def.top) continue; const [r, h] = def.top, near = (dist + z) / def.every, reach = r * def.s[1] / def.every + 0.32;
+      for (let i = Math.ceil(near - reach); i <= near + reach; i++) {
+        if (hash(def.run ? Math.floor(i / def.run) : i, salt * 7 + (def.run ? 0 : side)) > def.chance * detail) continue;
+        const a = hash(i, salt * 31 + side), sc = def.s[0] + (def.s[1] - def.s[0]) * hash(i, salt * 57 + side), pz = i * def.every - dist + (def.x[0] === def.x[1] ? 0 : (hash(i, salt * 91 + side) - 0.5) * def.every * 0.6), px = side * (def.x[0] + (def.x[1] - def.x[0]) * a * a);
+        y = Math.max(y, h * sc * smooth(r * sc * 1.25, r * sc * 0.7, Math.hypot(px - x, pz - z)));
+      }
+    }
+    return y;
+  }
+
   private fill(w: WorldId, s: Slot, dist: number, from: number, to: number, amp: number, detail: number) {
     const { def, salt, pool } = s;
     for (let i = Math.ceil((dist + from) / def.every); ; i++) {

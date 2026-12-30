@@ -87,13 +87,16 @@ export class Sound {
     this.wasDrop = true; const m = this.music?.mood; if (m) { m.drop = true; m.world = 'salt'; m.breath = false; m.boss = false; } if (this.ctx?.state === 'running') this.sfx?.drop(c);
   }
   private wasDrop = false;
-  frame(v: GameView, live: boolean, alarm = 0) {
+  /** `dread` 0..1 as a swarm gathers; `calm` softens the heartbeat for anyone who asked for less. */
+  frame(v: GameView, live: boolean, alarm = 0, dread = 0, calm = false) {
     const m = this.music?.mood;
     if (m && this.mode === 'run') {
       m.drop = false; m.world = v.worldBlend > 0.45 ? v.nextWorld : v.world; m.boss = v.bossActive; m.breath = v.worldBlend > 0.02 && v.worldBlend < 0.6;
-      m.level = Math.min(1, 0.27 + Math.min(1, v.time / 55) * 0.25 + v.intensity * 0.5 + (v.combo - 1) * 0.035 + (v.hull === 1 ? 0.08 : 0));
+      m.swarm = v.swarm; // the swarm leads: thin in a lull, everything in at a peak, and later peaks reach higher
+      m.level = Math.min(1, 0.25 + Math.min(1, v.time / 55) * 0.07 + v.swarm * (0.3 + v.intensity * 0.3) + v.intensity * 0.12 + (v.combo - 1) * 0.02 + (v.hull < v.maxHull * 0.25 ? 0.06 : 0));
     }
     this.sfx?.drive(live && !v.over, v.speed, v.skiff.y > 0.05, v.lift, live && !v.over ? hum(v) : 0, alarm, 0, live && !v.over ? incoming(v) : 0);
+    if (this.ctx?.state === 'running') this.sfx?.watch(v, live && !v.over, dread, calm);
     if (this.wasDrop) { this.wasDrop = false; this.music?.cue(); this.sfx?.land(); }
   }
   events(e: readonly GameEvent[], v: GameView) { if (this.ctx?.state === 'running') this.sfx?.events(e, v); }

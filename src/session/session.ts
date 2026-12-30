@@ -13,9 +13,11 @@ const SILENT = 3;
 const GONE = 15;
 const RESEND = 0.45;
 const DRIVE_KEYS = ['x', 'vx', 'steer', 'y', 'vy', 'jumpT', 'jumpBase', 'jumpBuf', 'doubled',
-  'shield', 'cooldown', 'mercy', 'hull', 'near', 'magnet', 'overdrive', 'doubleJump'] as const;
+  'shield', 'cooldown', 'mercy', 'hull', 'near', 'magnet', 'overdrive', 'doubleJump', 'calm', 'budget'] as const;
 /** Fastest the drawn partner truck closes a prediction error, in metres per step. */
 const EASE_STEP = 0.2;
+/** Facts are bundled so that the message rate does not grow with the number of enemies. */
+const BUNDLE = 0.1;
 
 export interface SessionConfig {
   seed: number;
@@ -49,6 +51,7 @@ export class GameSession implements Session {
   private nudge = 0;
   private listeners = new Set<(s: SessionStatus) => void>();
   private seq = 1;
+  private nextBundle = 0;
   private pending = new Map<number, { msg: Msg; at: number }>();
   private seen = new Set<string>();
   private timers = { drive: 0, aim: 0, state: 0, ping: 0, hello: 0 };
@@ -234,7 +237,7 @@ export class GameSession implements Session {
 
   private finish(announce: boolean): void {
     if (this.status.phase === 'over') return;
-    this.flush();
+    this.flush(true);
     this.status.phase = 'over';
     if (announce && this.t) {
       this.reliable({ t: 'over', score: scoreOf(this.sim), bonus: this.sim.bonus, kills: this.sim.kills, tick: this.sim.tick });
@@ -248,7 +251,7 @@ export class GameSession implements Session {
     this.sim = createSim(seed, { solo: !this.t });
     events.length = 0;
     this.sim.events = events;
-    this.lastDriveTick = 0; this.lastDriveSig = -1; this.nudge = 0; this.acc = 0; this.ease = 0;
+    this.lastDriveTick = 0; this.lastDriveSig = -1; this.nextBundle = 0; this.nudge = 0; this.acc = 0; this.ease = 0;
     this.pending.clear();
     this.status.intro = false;
   }
@@ -315,11 +318,15 @@ export class GameSession implements Session {
     this.t.send(msg);
   }
 
-  /** Forward the sim's discrete facts. */
-  private flush(): void {
+  /** Forward the sim's discrete facts: at once after a quiet moment, else bundled. */
+  private flush(now = false): void {
     const out = this.sim.out;
     if (!out.length) return;
-    if (this.t && this.status.partner?.connected) for (const ev of out) this.reliable({ t: 'ev', ev });
+    if (this.t && this.status.partner?.connected) {
+      if (!now && this.clock < this.nextBundle) return;
+      this.nextBundle = this.clock + BUNDLE;
+      this.reliable({ t: 'ev', evs: out.slice() });
+    }
     out.length = 0;
   }
 
@@ -350,7 +357,7 @@ export class GameSession implements Session {
     if (role === 'driver') {
       const d = s.driver;
       // A number, not a string: this runs every frame.
-      const sig = (s.kills * 1024 + s.combo * 64 + d.hull * 16) + (Math.round(d.steer * 2) + 2) * 4 + (d.jumpT === 0 ? 2 : 0) + (d.shield > 0 ? 1 : 0);
+      const sig = (Math.round(d.steer * 2) + 2) * 4 + (d.jumpT === 0 ? 2 : 0) + (d.shield > 0 ? 1 : 0);
       if (now >= this.timers.drive || sig !== this.lastDriveSig) {
         this.timers.drive = now + 0.1; this.lastDriveSig = sig;
         this.send({ t: 'drive', tick: s.tick, d: DRIVE_KEYS.map((k) => +d[k]), bonus: s.bonus, combo: s.combo, comboT: s.comboT, kills: s.kills });
@@ -509,7 +516,8 @@ export class GameSession implements Session {
         break;
       case 'ev':
         if (!stale) {
-          applyMsg(s, m.ev, { driver: st.myRole === 'driver', gunner: st.myRole === 'gunner' });
+          const own = { driver: st.myRole === 'driver', gunner: st.myRole === 'gunner' };
+          for (const ev of m.evs) applyMsg(s, ev, own);
           refresh(s);
           this.flush();
         }

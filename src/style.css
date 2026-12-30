@@ -75,10 +75,11 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 34px; border: 0; bord
 #hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 4px #0e2a31cc; }
 #hud::before { content: ''; position: absolute; inset: 0 0 auto; height: 96px; background: linear-gradient(#0b0a0c42, #0b0a0c00); }
 #hud > * { position: absolute; }
-#hull { left: var(--l); top: var(--t); display: flex; }
-#hull i { width: 44px; height: 22px; margin-left: -7px; background: var(--bone); clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); transition: transform .3s, background .2s; filter: none; }
-#hull i:first-child { margin-left: 0; } #hull i.gone { background: #0e2a31b0; transform: translateY(5px) rotate(7deg); }
-#hull.last i:not(.gone) { background: #ff7a42; animation: throb .5s infinite alternate; }
+#hull { left: var(--l); top: calc(var(--t) + 2px); width: min(228px, 28vw); height: 20px; background: #0e2a31c4; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+#hull i { position: absolute; inset: 3px 4px 3px 4px; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); will-change: transform; }
+#hull .lost { background: #ff9d86; } #hull .full { background: var(--bone); overflow: hidden; }
+#hull[data-tone=amber] .full { background: #ffb02e; } #hull[data-tone=red] .full { background: #ff3b2f; }
+#hull.heal .full { background: linear-gradient(100deg, #ffffff00 30%, #e9fffb 48%, #ffffff00 66%) 0 0 / 220px 100% repeat-x, var(--teal); animation: sheen .9s linear infinite; } @keyframes sheen { to { background-position: 220px 0, 0 0; } }
 @keyframes throb { to { opacity: .45; } }
 #cores { left: calc(var(--l) + 2px); top: calc(var(--t) + 31px); display: flex; gap: 4px; }
 #cores i { width: 11px; height: 15px; background: #f7ecd65c; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); } #cores i.on { background: var(--gold); }
@@ -121,6 +122,12 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 34px; border: 0; bord
 .pts { left: 0; top: 0; font: 900 25px/1 'Hull', Impact, sans-serif; color: var(--gold); opacity: 0; will-change: transform; }
 #net { left: 50%; bottom: calc(var(--b) + 2px); transform: translateX(-50%); font-size: 16px; font-weight: 700; background: var(--ink); padding: 3px 16px 4px; clip-path: var(--plank); text-shadow: none; white-space: nowrap; }
 #hud.done .act, #hud.done .stick, #hud.done #reticle, #hud.done #pause { display: none; }
+#low { inset: 0; opacity: 0; background: radial-gradient(ellipse 74% 88% at 50% 46%, #5a060600 62%, #5a0606c4 100%); }
+#from { left: 0; top: 0; } #from i { position: absolute; --d: min(176px, 43vh); left: calc(var(--d) / -2); top: calc(var(--d) / -2); width: var(--d); height: var(--d); opacity: 0; will-change: transform, opacity; }
+#from i::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, #0000 60%, #3a0420cc 61%, #ff5fb6 64%, #ffe3f3 67%, #3a0420cc 70%, #0000 71%); -webkit-mask: conic-gradient(from -24deg, #0000, #000 12deg 36deg, #0000 48deg); mask: conic-gradient(from -24deg, #0000, #000 12deg 36deg, #0000 48deg); }
+#from i.big::before { -webkit-mask: conic-gradient(from -44deg, #0000, #000 16deg 72deg, #0000 88deg); mask: conic-gradient(from -44deg, #0000, #000 16deg 72deg, #0000 88deg); }
+#banner.small { font-size: 28px; }
+@media (max-height: 350px) { #banner { top: calc(var(--t) + 34px); font-size: 26px; } #banner.small { font-size: 18px; } }
 #hurt { inset: 0; opacity: 0; background: linear-gradient(90deg, #ff7a42 0, transparent 14%, transparent 86%, #ff7a42 100%); }
 
 .hint { display: grid; justify-items: center; gap: 2px; width: 240px; margin-left: -120px; transform: translateY(-100%); text-align: center; font-weight: 700; font-size: 19px; line-height: 1.12; } .hint span { background: var(--ink); padding: 5px 18px 6px; clip-path: var(--plank); text-shadow: none; }

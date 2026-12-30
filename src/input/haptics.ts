@@ -59,7 +59,8 @@ export class Haptics {
       const e = events[i]!;
       if (gun && e.type === 'harpoonFire') this.play(s.launch, BIG);
       if (drive) switch (e.type) {
-        case 'hullHit': case 'lavaHit': case 'crashLand': this.play(s.heavy, HUGE); break;
+        case 'hullHit': if (e.amount < 20) { this.play(s.near, SMALL); break; } this.play(s.heavy, HUGE); break;
+        case 'lavaHit': case 'crashLand': this.play(s.heavy, HUGE); break;
         case 'smash': this.play(s.block, BIG); break;
         case 'strikeImpact': if (v.skiff.shield > 0 && Math.abs(v.skiff.x - e.x) < 3.05) this.play(s.block, BIG); break;
         case 'rocketImpact': this.play(Math.abs(v.skiff.x - e.x) < 5 ? s.land : s.lane, BIG); break;

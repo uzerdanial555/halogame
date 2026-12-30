@@ -13,7 +13,7 @@ const steps = (s: SimState, n: number, d: LocalInput | null = null, g: LocalInpu
 };
 /** A sim with a cleared road, so one rule can be tested at a time. */
 function empty(): SimState {
-  const s = createSim(1);
+  const s = createSim(1, { noSwarm: true }); // one road rule at a time
   s.schedule.extend(120);
   s.schedule.rows.length = 0;
   s.schedule.extend = () => {};
@@ -98,7 +98,7 @@ describe('driver rules', () => {
     place(s, 'tall', 5, 8);
     place(s, 'tall', 12, 16);
     steps(s, 60);
-    expect([s.driver.hull, s.combo]).toEqual([2, 1]);
+    expect([s.driver.hull, s.combo]).toEqual([66, 1]);
   });
   it('a jump clears a low obstacle', () => {
     const s = empty();
@@ -106,14 +106,14 @@ describe('driver rules', () => {
     steps(s, 10);
     step(s, input({ jump: true }), null);
     steps(s, 60);
-    expect(s.driver.hull).toBe(3);
+    expect(s.driver.hull).toBe(100);
   });
   it('shield smashes for 2.5 s then cools for 8 s', () => {
     const s = empty();
     place(s, 'crate', 10);
     step(s, input({ shield: true }), null);
     steps(s, 60);
-    expect(s.driver.hull).toBe(3);
+    expect(s.driver.hull).toBe(100);
     expect(s.events.some((e) => e.type === 'smash')).toBe(true);
     steps(s, 100);
     expect(s.driver.shield).toBe(0);
@@ -128,7 +128,7 @@ describe('driver rules', () => {
     place(s, 'roller', 10);
     step(s, input({ shield: true }), null);
     steps(s, 60);
-    expect(s.driver.hull).toBe(2);
+    expect(s.driver.hull).toBe(66);
   });
   it('a smashed scuttler scores; three hits end the run', () => {
     const s = empty();
@@ -243,7 +243,7 @@ describe('the boss and worlds', () => {
     expect(seen.size).toBeLessThan(40);
   });
   it('constants match the spec', () => {
-    expect([C.SHIELD_TIME, C.SHIELD_COOLDOWN, C.MAX_HULL, C.MAX_HARPOONS, C.CORES_PER_HARPOON]).toEqual([2.5, 8, 3, 3, 5]);
+    expect([C.SHIELD_TIME, C.SHIELD_COOLDOWN, C.MAX_HULL, C.MAX_HARPOONS, C.CORES_PER_HARPOON]).toEqual([2.5, 8, 100, 3, 5]);
   });
 });
 

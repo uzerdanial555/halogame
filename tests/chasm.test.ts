@@ -18,7 +18,7 @@ const chasms = all.flatMap((s) => s.rows.filter((r) => r.span));
 
 /** An empty road with one chasm `lead` seconds ahead of a sim started at `from`. */
 function road(from: number, lead: number, pieces = [[-6, 6]]): { s: SimState; row: Row } {
-  const s = createSim(1, { startTime: from });
+  const s = createSim(1, { startTime: from, noSwarm: true });
   s.schedule.rows.length = 0;
   s.rowHead = 0;
   s.schedule.extend = () => {};
@@ -151,14 +151,14 @@ describe('jumping it', () => {
     expect(lead - takeOff).toBeGreaterThan(0.1);
     expect(takeOff + 0.75 - (lead + 0.32)).toBeGreaterThan(0.1);
   });
-  it('costs one pip per break, even across two pieces, and the shield is no help', () => {
+  it('costs 40 health per break, even across two pieces, and the shield is no help', () => {
     for (const from of [0, 600]) {
       const { s } = road(from, 2, [[-6, -0.5], [0.5, 6]]);
       const events = drive(s, [], 100);
       expect(events).toContain('shieldOn');
       expect(events.filter((e) => e === 'lavaHit')).toHaveLength(1);
       expect(events).not.toContain('chasmClear');
-      expect(s.driver.hull).toBe(2);
+      expect(s.driver.hull).toBe(60);
       expect(s.driver.y).toBe(0);
     }
   });
@@ -166,10 +166,10 @@ describe('jumping it', () => {
     const a = road(0, 2);
     a.s.driver.mercy = 5;
     expect(drive(a.s)).toContain('lavaHit');
-    expect(a.s.driver.hull).toBe(3);
+    expect(a.s.driver.hull).toBe(100);
     const b = road(0, 2, [[-6, -2]]);
     expect(drive(b.s)).not.toContain('lavaHit');
-    expect(b.s.driver.hull).toBe(3);
+    expect(b.s.driver.hull).toBe(100);
   });
   it('the blast carries the truck past the far side', () => {
     const { s, row } = road(600, 2);
@@ -192,7 +192,7 @@ describe('jumping it', () => {
           step(s, input, null);
           if (s.driver.jumpT >= 0) landed = 0; else if (!landed && k > press) landed = s.tick;
         }
-        expect(s.driver.hull).toBe(3);
+        expect(s.driver.hull).toBe(100);
         // The next row is at least 1.75 s after the near edge; leave time to jump again.
         expect(landed / 60).toBeLessThan(602 + 1.75 - 0.15);
       }
@@ -214,7 +214,7 @@ describe('autopilot', () => {
             if (e.type === 'chasmClear') cleared++;
           }
           s.events.length = 0; s.out.length = 0;
-          s.driver.hull = 3;
+          s.driver.hull = 100;
         }
       }
     }
@@ -224,7 +224,7 @@ describe('autopilot', () => {
 });
 
 describe('co-op', () => {
-  it('is a new protocol', () => expect(PROTOCOL).toBe(3));
+  it('is a new protocol', () => expect(PROTOCOL).toBe(4));
   it('both peers see the same breaks and hear the same clears and falls', async () => {
     const { hub, host, guest } = await pair();
     start(hub, host, guest);
@@ -237,10 +237,10 @@ describe('co-op', () => {
         return events;
       };
     });
-    for (let i = 0; i < 75; i++) { host.s.sim.driver.hull = 3; run(hub, [host, guest], 1); }
+    for (let i = 0; i < 75; i++) { host.s.sim.driver.hull = 100; run(hub, [host, guest], 1); }
     expect(heard[0]).toContain('chasmClear');
     host.bot = false; // stop steering so the driver eventually falls in
-    for (let i = 0; i < 90 && !heard[0].includes('lavaHit'); i++) { host.s.sim.driver.hull = 3; run(hub, [host, guest], 1); }
+    for (let i = 0; i < 90 && !heard[0].includes('lavaHit'); i++) { host.s.sim.driver.hull = 100; run(hub, [host, guest], 1); }
     guest.bot = false;
     run(hub, [host, guest], 1);
     const breaks = (s: SimState): unknown[] => s.schedule.rows.filter((r) => r.span && r.t < 70).map((r) => [r.t, r.span, r.cells]);

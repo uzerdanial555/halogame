@@ -1,4 +1,5 @@
 /** Everything players have changed, for bringing a rejoining peer up to date. */
+import { SWARM_BASE, WAVE_IDS } from './swarm';
 import { createSim, refresh, type Driver, type Drop, type Gun, type SimState } from './sim';
 
 export interface Snapshot {
@@ -11,7 +12,10 @@ export interface Snapshot {
 export function takeSnapshot(s: SimState): Snapshot {
   const rows = s.schedule.rows;
   const floor = rows[s.rowHead] ? rows[s.rowHead].index * 16 - 128 : 0;
-  const recent = (id: number): boolean => id >= floor;
+  // Swarm ids are numerous: only this wave and the last are worth sending.
+  const wave = s.schedule.swarm.waveAt(s.tick / 60)?.wave ?? Math.floor(s.tick / 3600) * 2 + 1;
+  const swarm = SWARM_BASE + (wave - 1) * WAVE_IDS;
+  const recent = (id: number): boolean => id >= (id >= SWARM_BASE ? swarm : floor);
   return {
     seed: s.seed, tick: s.tick, driver: { ...s.driver }, gun: { ...s.gun },
     bonus: s.bonus, combo: s.combo, comboT: s.comboT, kills: s.kills, over: s.over, bossSeen: s.bossSeen,

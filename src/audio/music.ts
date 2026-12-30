@@ -9,7 +9,7 @@ import { PLUCK_BASE, type Samples } from './samples';
  * not the tonic, so the tune always seems to be leaning forward.
  */
 export type Mode = 'title' | 'run' | 'over' | 'off';
-export interface Mood { mode: Mode; world: WorldId; level: number; boss: boolean; breath: boolean; /** airdrop: only a rising swell, cut off at touchdown */ drop: boolean }
+export interface Mood { mode: Mode; world: WorldId; level: number; boss: boolean; breath: boolean; /** 0..1, how thick the enemies are */ swarm: number; /** airdrop: only a rising swell, cut off at touchdown */ drop: boolean }
 
 const BPM = 138, STEP = 60 / BPM / 4;
 /** scale degree (1..7, +7 per octave), length in 16ths; 0 = rest */
@@ -38,7 +38,7 @@ const SCORES: Record<WorldId, Score> = {
 const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
 export class Music {
-  mood: Mood = { mode: 'title', world: 'salt', level: 0.3, boss: false, breath: false, drop: false };
+  mood: Mood = { mode: 'title', world: 'salt', level: 0.3, boss: false, breath: false, swarm: 0, drop: false };
   private now: Mood = { ...this.mood }; private next = 0; private step = 0; private bar = 0; private started = false;
   private drums: GainNode; private low: GainNode; private strings: GainNode; private wind: GainNode; private lead: GainNode; private organ: PeriodicWave; private reed: PeriodicWave; private duck: GainNode;
 
@@ -108,6 +108,8 @@ export class Music {
       const pat = boss ? 'X.xxX.x.X.xxXxxx' : lv > 0.72 ? 'X..x..X.x.X.xxX.' : 'X.....x.X...x...', c = pat[i]!;
       if (c !== '.') { this.hit(this.s.taiko, t, c === 'X' ? 0.82 : 0.4, this.low, c === 'X' ? 1 : 1.18, i % 4 ? 0.18 : -0.18); if (c === 'X' && i) this.dip(t, 0.7); }
     }
+    // the swarm's own layer: skin drums running in sixteenths, then a held high string as it peaks
+    if (m.swarm > 0.35) { const k = (m.swarm - 0.35) / 0.65, a = [1, 0.35, 0.55, 0.8, 0.35, 0.6, 0.9, 0.4][i % 8]!; this.hit(this.s.frame, t, a * 0.5 * k, this.drums, 1.12 + (i % 3) * 0.05, i % 2 ? 0.45 : -0.45); if (k > 0.7 && i % 2 === 0) this.bow(t, chord(3 + (i >> 2) % 2, 1), STEP * 1.6, 0.3 * k, sc.tone * 1.3); }
     if (boss && i % 8 === 4) this.hit(this.s.clank, t, 0.22, this.drums, 0.62, 0.3);
     if ((lv > 0.4 || boss) && bar === 7 && i === 0) this.hit(this.s.roll, t, 0.3 + lv * 0.2, this.drums);
     // bass: root on the drum hits

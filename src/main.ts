@@ -90,7 +90,7 @@ function boot() {
       if (ev.length) { stage.events(ev, v); sound.events(ev, v); hud.events(ev, v); }
       haptics.frame(v, ev, dt, st.phase === 'playing');
       if (st.phase === 'lobby') { if (now > lobbyAt) { lobbyAt = now + 1000; screens.lobby(st); } idle.update(dt); stage.events(idle.events, idle.view); stage.render(idle.view, dt, true); }
-      else { stage.render(v, dt, live || st.phase === 'countdown', intro ? st.countdown : null); if (!intro) hud.frame(v, st, dt, st.phase === 'playing'); if (intro) sound.drop(st.countdown); else sound.frame(v, st.phase === 'playing', stage.alarm); }
+      else { stage.render(v, dt, live || st.phase === 'countdown', intro ? st.countdown : null); if (!intro) hud.frame(v, st, dt, st.phase === 'playing'); if (intro) sound.drop(st.countdown); else sound.frame(v, st.phase === 'playing', stage.alarm, stage.dread, stage.calm); }
       if (st.phase === 'over' && screens.now !== 'over') { overAt += dt; if (overAt > 1.9) { el('hud').hidden = true; screens.over(v.score, v.distance, st); screens.show('over'); } }
     } else { idle.update(Math.min(dt, 0.05)); stage.events(idle.events, idle.view); stage.render(idle.view, dt, true); sound.frame(idle.view, false); }
   }

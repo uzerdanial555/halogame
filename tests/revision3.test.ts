@@ -13,7 +13,7 @@ import { pair, run, start } from './helpers';
 const input = (patch: Partial<LocalInput> = {}): LocalInput => ({ ...emptyInput(), ...patch });
 
 function empty(): SimState {
-  const s = createSim(1);
+  const s = createSim(1, { noSwarm: true });
   s.schedule.rows.length = 0;
   s.rowHead = 0;
   s.schedule.extend = () => {};
@@ -94,7 +94,7 @@ describe('hits go by true width', () => {
   it.each(kinds)('%s', (kind) => {
     for (const [width, at] of [[1.6, -2.3], [4.2, 0.7]]) {
       for (const side of [-1, 1]) {
-        for (const [gap, hull] of [[-0.02, 2], [0.02, 3]]) {
+        for (const [gap, hull] of [[-0.02, 66], [0.02, 100]]) {
           const s = empty();
           s.driver.x = at + side * (width / 2 + TRUCK_HALF_WIDTH + gap);
           block(s, kind, at, width);
@@ -105,7 +105,7 @@ describe('hits go by true width', () => {
     }
   });
   it('beams too', () => {
-    for (const [gap, hull] of [[-0.02, 2], [0.02, 3]]) {
+    for (const [gap, hull] of [[-0.02, 66], [0.02, 100]]) {
       const s = empty();
       s.driver.x = 1 - (1.2 + TRUCK_HALF_WIDTH + gap);
       const r = row(s, 1.5, 1);
@@ -140,7 +140,7 @@ describe('near misses', () => {
     const s = empty();
     shaves(s, 3, 1);
     const events = play(s, 180);
-    expect([count(events, 'nearMiss'), s.gun.cores, s.driver.hull]).toEqual([3, 1, 3]);
+    expect([count(events, 'nearMiss'), s.gun.cores, s.driver.hull]).toEqual([3, 1, 100]);
   });
   it('a hit breaks the run', () => {
     const s = empty();
@@ -150,12 +150,12 @@ describe('near misses', () => {
     play(s, 90);
     shaves(s, 2, 20);
     play(s, 150);
-    expect([s.driver.hull, s.gun.cores]).toEqual([2, 0]);
+    expect([s.driver.hull, s.gun.cores]).toEqual([66, 0]);
   });
 });
 
 describe('rockets', () => {
-  it('shows a fixed landing spot for over 1.5 s, and costs one pip', () => {
+  it('shows a fixed landing spot for over 1.5 s, and costs 34 health', () => {
     const s = empty(), view = createView(), events: GameEvent[] = [], seen: number[] = [];
     rocket(s, 0.5);
     for (let k = 0; k < 240; k++) {
@@ -166,16 +166,16 @@ describe('rockets', () => {
     }
     expect(seen.length).toBeGreaterThan(1.5 * 60);
     expect(new Set(seen)).toEqual(new Set([0.5]));
-    expect([count(events, 'rocketLaunch'), count(events, 'rocketImpact'), count(events, 'hullHit'), s.driver.hull]).toEqual([1, 1, 1, 2]);
+    expect([count(events, 'rocketLaunch'), count(events, 'rocketImpact'), count(events, 'hullHit'), s.driver.hull]).toEqual([1, 1, 1, 66]);
   });
   it('does not follow a truck that steers away', () => {
     const s = empty();
     rocket(s, 0);
     play(s, 240, () => input({ steer: 1 }));
-    expect(s.driver.hull).toBe(3);
+    expect(s.driver.hull).toBe(100);
   });
   it('misses just outside the blast', () => {
-    for (const [gap, hull] of [[-0.02, 2], [0.02, 3]]) {
+    for (const [gap, hull] of [[-0.02, 66], [0.02, 100]]) {
       const s = empty();
       s.driver.x = -(C.ROCKET_RADIUS + TRUCK_HALF_WIDTH + gap);
       rocket(s, 0);
@@ -187,7 +187,7 @@ describe('rockets', () => {
     const s = empty();
     rocket(s, 0, 2.3);
     play(s, 200, (k) => input({ shield: k === 30 }));
-    expect(s.driver.hull).toBe(3);
+    expect(s.driver.hull).toBe(100);
   });
   it('is shot down by two hits', () => {
     const s = empty(), aim = emptyInput();
@@ -201,7 +201,7 @@ describe('rockets', () => {
       events.push(...s.events); s.events.length = 0; s.out.length = 0;
     }
     expect(atFirst).toBe(true);
-    expect([s.damage.get(id), count(events, 'rocketDown'), count(events, 'rocketImpact'), s.driver.hull]).toEqual([2, 1, 0, 3]);
+    expect([s.damage.get(id), count(events, 'rocketDown'), count(events, 'rocketImpact'), s.driver.hull]).toEqual([2, 1, 0, 100]);
     applyMsg(s, { k: 'down', id, x: 0, y: 3, z: 9, tick: 1 }, { driver: true, gunner: false });
     expect(count(s.events, 'rocketDown')).toBe(0);
   });
@@ -225,7 +225,7 @@ describe('the bot', () => {
         cleared += count(s.events, 'chasmClear'); fell += count(s.events, 'lavaHit');
         down += count(s.events, 'rocketDown'); landed += count(s.events, 'rocketImpact');
         s.events.length = 0; s.out.length = 0;
-        s.driver.hull = 3;
+        s.driver.hull = 100;
       }
     }
     expect(steered).toBeGreaterThan(1000);
@@ -236,7 +236,7 @@ describe('the bot', () => {
 });
 
 describe('co-op while steering hard', () => {
-  it('is protocol 3', () => expect(PROTOCOL).toBe(3));
+  it('is protocol 4', () => expect(PROTOCOL).toBe(4));
 
   it.each([3, 5, 8])('the partner truck glides and converges (net seed %i)', async (seed) => {
     const { hub, host, guest } = await pair({ delay: 0.2, loss: 0.02, seed });
@@ -248,7 +248,7 @@ describe('co-op while steering hard', () => {
     for (let k = 0; k < FRAMES; k++) {
       // Flick from lock to lock, with a jump now and then.
       host.input.steer = Math.floor(k / 37) % 2 ? -1 : 1;
-      host.s.sim.driver.hull = 3;
+      host.s.sim.driver.hull = 100;
       run(hub, [host, guest], 1 / 60);
       if (k % 200 === 0) host.input.jump = true;
       const x = guest.s.view.skiff.x;

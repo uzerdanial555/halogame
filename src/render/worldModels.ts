@@ -14,6 +14,8 @@ export interface PropDef {
   face?: boolean;
   /** also used, huge and slow, as a skyline shape */
   far?: number;
+  /** low enough to be clambered over: radius and height of its upper side */
+  top?: readonly [number, number];
   /** stands on the cloud floor of the sky world, far below the lanes */
   deep?: number;
 }
@@ -111,21 +113,21 @@ function wreckTruck() { const k = new Kit(345); k.group({ r: [0, 0, 0.1], p: [0,
 
 export const PROPS: Record<WorldId, readonly PropDef[]> = {
   salt: [
-    { geo: warship, every: 74, x: [27, 46], s: [0.9, 1.3], chance: 0.85, far: 3.0 }, { geo: hangar, every: 58, x: [19, 27], s: [0.9, 1.15], chance: 0.6, face: true },
-    { geo: windPost, every: 29, x: [10.2, 13], s: [0.9, 1.05], chance: 0.85, face: false }, { geo: mooring, every: 12, x: [9.2, 9.2], s: [0.8, 0.8], chance: 0.62, run: 5, face: true }, { geo: hulk, every: 33, x: [14, 30], s: [0.8, 1.3], chance: 0.75 },
+    { geo: warship, every: 74, x: [27, 46], s: [0.9, 1.3], chance: 0.85, far: 3.0 }, { geo: hangar, every: 58, x: [29, 37], s: [0.9, 1.15], chance: 0.6, face: true },
+    { geo: windPost, every: 29, x: [10.2, 13], s: [0.9, 1.05], chance: 0.85, face: false, top: [1.5, 0.85] }, { geo: mooring, every: 12, x: [9.2, 9.2], s: [0.8, 0.8], chance: 0.62, run: 5, face: true, top: [1.5, 1.0] }, { geo: hulk, every: 33, x: [14, 30], s: [0.8, 1.15], chance: 0.75, top: [3.4, 2.1] },
   ],
   fungal: [
-    { geo: canyonWall, every: 17, x: [27, 33], s: [0.9, 1.5], chance: 0.97, face: true, far: 3.4 }, { geo: tent, every: 23, x: [13, 18], s: [0.9, 1.05], chance: 0.7, face: false },
-    { geo: bunker, every: 41, x: [15, 17], s: [0.85, 1], chance: 0.8, face: false }, { geo: tower, every: 47, x: [11.5, 14], s: [0.9, 1.1], chance: 0.9 }, { geo: dump, every: 14, x: [9.6, 15], s: [0.8, 1.05], chance: 0.75 },
+    { geo: canyonWall, every: 17, x: [30, 36], s: [0.9, 1.5], chance: 0.97, face: true, far: 3.4 }, { geo: tent, every: 23, x: [22.5, 25], s: [0.9, 1.05], chance: 0.7, face: false },
+    { geo: bunker, every: 41, x: [24, 26], s: [0.85, 1], chance: 0.8, face: false }, { geo: tower, every: 47, x: [11.5, 14], s: [0.9, 1.1], chance: 0.9 }, { geo: dump, every: 14, x: [9.6, 15], s: [0.8, 1.05], chance: 0.75, top: [1.9, 1.35] },
   ],
   sky: [{ geo: peak, every: 47, x: [26, 80], s: [0.9, 1.7], chance: 0.85, far: 3.2, deep: 1 }, { geo: balloon, every: 38, x: [17, 48], s: [0.8, 1.5], chance: 0.75, face: false }],
   glass: [
-    { geo: () => transport(), every: 62, x: [31, 40], s: [0.8, 0.95], chance: 0.8, far: 0 }, { geo: controlTower, every: 83, x: [20, 27], s: [0.9, 1.1], chance: 0.9, face: false, far: 3 },
-    { geo: radar, every: 49, x: [14, 24], s: [0.9, 1.2], chance: 0.8, face: false }, { geo: searchlight, every: 31, x: [10.5, 14], s: [0.85, 1], chance: 0.8 }, { geo: runwayLamp, every: 9, x: [8.6, 8.6], s: [1, 1], chance: 1, face: true },
+    { geo: () => transport(), every: 62, x: [31, 40], s: [0.8, 0.95], chance: 0.8, far: 0 }, { geo: controlTower, every: 83, x: [26, 33], s: [0.9, 1.1], chance: 0.9, face: false, far: 3 },
+    { geo: radar, every: 49, x: [23.5, 30], s: [0.9, 1.2], chance: 0.8, face: false }, { geo: searchlight, every: 31, x: [10.5, 14], s: [0.85, 1], chance: 0.8 }, { geo: runwayLamp, every: 9, x: [8.6, 8.6], s: [1, 1], chance: 1, face: true },
   ],
   mills: [
-    { geo: pylon, every: 42, x: [14, 32], s: [0.9, 1.4], chance: 0.9, far: 3 }, { geo: trench, every: 13, x: [10.4, 12], s: [0.9, 1], chance: 0.8, run: 3, face: false },
-    { geo: tank, every: 34, x: [14, 26], s: [0.95, 1.1], chance: 0.85 }, { geo: fieldGun, every: 45, x: [13, 19], s: [0.9, 1], chance: 0.8, face: false }, { geo: wreckTruck, every: 27, x: [12.5, 24], s: [0.95, 1.1], chance: 0.6 },
+    { geo: pylon, every: 42, x: [23, 36], s: [0.9, 1.4], chance: 0.9, far: 3 }, { geo: trench, every: 13, x: [10.4, 12], s: [0.9, 1], chance: 0.8, run: 3, face: false, top: [2.4, 0.95] },
+    { geo: tank, every: 34, x: [14, 26], s: [0.95, 1.1], chance: 0.85, top: [2.8, 1.9] }, { geo: fieldGun, every: 45, x: [13, 19], s: [0.9, 1], chance: 0.8, face: false, top: [1.9, 1.3] }, { geo: wreckTruck, every: 27, x: [12.5, 24], s: [0.95, 1.1], chance: 0.6, top: [2.4, 2.1] },
   ],
 };
 

@@ -76,7 +76,7 @@ export class Fx {
       uniforms: { ...U }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
       vertexShader: `${GLSL_COMMON} attribute vec4 iFx; varying vec2 vQ; varying float vA; void main(){ vQ = position.xz * 2.0; vA = iFx.x; vec3 w = bend((instanceMatrix * vec4(position, 1.0)).xyz); vA *= 1.0 - fogAmt(length(w - cameraPosition)); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }`,
       fragmentShader: `${GLSL_COMMON} varying vec2 vQ; varying float vA; void main(){ float r = dot(vQ, vQ); float a = (1.0 - smoothstep(0.15, 1.0, r)) * vA; gl_FragColor = vec4(uAmbLo * 0.22, a); }`,
-    }), 40);
+    }), 84);
     this.shadows.mesh.renderOrder = 1;
     // laser warning: a strip that fills toward the truck behind a moving bar of chevrons
     this.strikes = new Pool(new THREE.PlaneGeometry(1, 1, 1, 16).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({

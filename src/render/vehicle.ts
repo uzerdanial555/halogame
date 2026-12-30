@@ -105,6 +105,8 @@ export class Vehicle {
   onJump() { this.squash.v += 3.2; this.pitch.v += 1.6; this.nod.v -= 3; }
   onLand(fx: Fx, dust: number) { this.squash.v -= 4.6; this.heave.v -= 3.4; this.pitch.v -= 1.5; this.nod.v += 5; for (const z of WHEEL_Z) for (const s of [-1, 1]) fx.dust(2, this.root.position.x + s * 1.4, 0.25, z, dust, 1.2, 2.6, 0.5); }
   onHit(fx: Fx, dust: number) { this.flinch.v += 9; this.roll.v += (Math.random() < 0.5 ? -1 : 1) * 5; this.pitch.v -= 3; this.heave.v += 3; fx.sparks(16, this.root.position.x, 1.4, -2, 0xffc36a, 11, 0.2); fx.dust(4, this.root.position.x, 0.8, -2, dust, 1.6, 3); }
+  /** A small shot: rocks away from it. `dx` is the way it was flying. */
+  onChip(dx: number) { this.roll.v += dx * 2.2; this.flinch.v += 2.2; this.heave.v += 0.7; }
   onHarpoon(fx: Fx) {
     this.recoil.v += 9; this.rock.v += 7; this.pitch.v += 1.3; this.reload = 0;
     const m = this.tmp.set(-0.23, 0.1, -0.65).applyMatrix4(this.cradle.matrixWorld); fx.emit(S.star, m.x, m.y, m.z, 0, 0, 0, 0.07, 1.3, 0.7, 0xffc98a, 1, 1, 0); fx.dust(3, m.x, m.y, m.z, 0xd8d0c4, 0.6, 1.4, 0.5);
@@ -157,17 +159,19 @@ export class Vehicle {
     if (this.burn > 0) { this.burn -= dt; const k = Math.min(1, this.burn); if (Math.random() < dt * 40) fx.emit(S.puff, s.x + (Math.random() < 0.5 ? -1 : 1) * WHEEL_X, s.y + rndf(0.3, 0.9), WHEEL_Z[Math.random() < 0.5 ? 0 : 1]!, rndf(-0.3, 0.3), 2.4, 2.5, 0.35, 0.3, 0.06, 0xff7a22, 0.9 * k, 0.6, 0.12); if (Math.random() < dt * 26) fx.emit(S.puff, s.x + rndf(-0.8, 0.8), s.y + 0.9, 1, rndf(-0.4, 0.4), 1.8, 3, 0.8, 0.25, 0.9, 0x3a3432, 0.5 * k, 0, 0.25); }
 
     // hull damage: plates tear away, then smoke, then fire
-    if (v.hull !== this.lastHull) {
-      for (let i = 0; i < 2; i++) { const lost = v.hull <= 1 + (1 - i) ? 1 : 0; if (lost && !this.plateGone[i]) { const sd = i ? 1 : -1; fx.chunk(BIT.plate, s.x + sd * 0.95, s.y + 1.2, 0.1, sd * 5, 6, 4, 1.25, 2, 0.3); fx.chunk(BIT.plate, s.x + sd * 0.9, s.y + 1.3, 0.3, sd * 3, 7, 3, 0.7, 2, 0.3); } this.plateGone[i] = lost; }
-      this.lastHull = v.hull;
+    // 3 sound, 2 hurt, 1 nearly gone, 0 wrecked; it has to climb well clear of a line before it counts as mended
+    const part = v.hull / v.maxHull, was3 = this.lastHull, hull = part <= 0 ? 0 : part <= (was3 <= 1 ? 0.35 : 0.25) ? 1 : part <= (was3 <= 2 ? 0.9 : 0.5) ? 2 : 3;
+    if (hull !== this.lastHull) {
+      for (let i = 0; i < 2; i++) { const lost = hull <= 1 + (1 - i) ? 1 : 0; if (lost && !this.plateGone[i]) { const sd = i ? 1 : -1; fx.chunk(BIT.plate, s.x + sd * 0.95, s.y + 1.2, 0.1, sd * 5, 6, 4, 1.25, 2, 0.3); fx.chunk(BIT.plate, s.x + sd * 0.9, s.y + 1.3, 0.3, sd * 3, 7, 3, 0.7, 2, 0.3); } this.plateGone[i] = lost; }
+      this.lastHull = hull;
     }
     this.plates.forEach((p, i) => { p.visible = !this.plateGone[i]; p.rotation.z = Math.sin(dist * 2.3 + i) * 0.018; });
-    if (v.hull < 3) {
-      this.smoke += dt * (v.hull <= 0 ? 26 : v.hull === 1 ? 17 : 6) * fx.density;
+    if (hull < 3) {
+      this.smoke += dt * (hull <= 0 ? 26 : hull === 1 ? 17 : 6) * fx.density;
       while (this.smoke > 1) {
         this.smoke--; const sx = s.x + rndf(-0.3, 0.3);
-        fx.emit(S.puff, sx, s.y + 1.5, -1.5, rndf(-0.4, 0.4), rndf(1.6, 2.8), 1.5, rndf(0.5, 1.0), 0.18, v.hull === 2 ? 0.6 : 0.95, v.hull === 2 ? 0x9a929a : 0x3a343c, 0.5, 0, v.over ? 0.1 : 0.3, 0, 0.6, 1, rndf(-2, 2));
-        if (v.hull <= 1) { if (Math.random() < 0.5) fx.emit(S.puff, sx, s.y + 1.45, -1.5, 0, 1.6, 0.6, 0.3, 0.34, 0.08, 0xff8a2a, 0.95, 0.7, 0.05); if (Math.random() < 0.3) fx.sparks(2, s.x + (Math.random() < 0.5 ? -1 : 1), s.y + 1, 0.6, 0xffd27a, 5, 0.3); }
+        fx.emit(S.puff, sx, s.y + 1.5, -1.5, rndf(-0.4, 0.4), rndf(1.6, 2.8), 1.5, rndf(0.5, 1.0), 0.18, hull === 2 ? 0.6 : 0.95, hull === 2 ? 0x9a929a : 0x3a343c, 0.5, 0, v.over ? 0.1 : 0.3, 0, 0.6, 1, rndf(-2, 2));
+        if (hull <= 1) { if (Math.random() < 0.5) fx.emit(S.puff, sx, s.y + 1.45, -1.5, 0, 1.6, 0.6, 0.3, 0.34, 0.08, 0xff8a2a, 0.95, 0.7, 0.05); if (Math.random() < 0.3) fx.sparks(2, s.x + (Math.random() < 0.5 ? -1 : 1), s.y + 1, 0.6, 0xffd27a, 5, 0.3); }
       }
     }
 

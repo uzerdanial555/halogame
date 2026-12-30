@@ -64,7 +64,8 @@ export function observe(seed: number, startTime: number, ticks: number, solo: bo
       ids.obstacles.add(o.id);
     }
     for (const e of view.enemies) {
-      if (e.kind === 'kite' || e.kind === 'moth') continue;
+      // Swarm enemies never block the road; their lobbers' rockets are counted below.
+      if (e.kind === 'kite' || e.kind === 'moth' || e.kind === 'mite' || e.kind === 'spitter' || e.kind === 'lobber') continue;
       if (Math.abs(e.z) >= (e.kind === 'hauler' ? 3.3 : 1.7)) continue;
       const half = ENEMY_WIDTHS[e.kind] / 2;
       if (e.kind === 'scuttler') w.low[k] |= span(e.x - half, e.x + half); else w.solid[k] |= span(e.x - half, e.x + half);

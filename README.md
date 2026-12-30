@@ -27,7 +27,9 @@ Solo needs nothing else. Rooms need a Supabase project: copy `.env.example` to `
 
 Settings has one feel control, Off, Light or Full. Where the browser can vibrate the phone it sets how strongly the gun and the road come through (`src/input/haptics.ts`). iPhone browsers can't, so there it sets how hard shots, bumps and hits knock the picture. Your aim is never moved by it. It starts at Light alone, Full with a partner, and Off if the device asks for reduced motion.
 
-What the shapes mean, in every world: a pale top line can be jumped, hazard stripes mean go round, stencilled crates break against a shield. Jump when the road splits; a shield won't help over lava. Skitters are low enough to jump. Grinders and Bulwarks aren't, and a shield won't stop them. Gunships mark a strip of road before their laser fires down it. Enemy rockets land in a red and white ring: steer clear of it, or shoot them down.
+What the shapes mean, in every world: a pale top line can be jumped, hazard stripes mean go round, stencilled crates break against a shield. Jump when the road splits; a shield won't help over lava. Skitters are low enough to jump. Grinders and Bulwarks aren't, and a shield won't stop them. Gunships mark a strip of road before their laser fires down it. Enemy rockets and thrown rocks land in a red and white ring: steer clear of it, or shoot them down.
+
+Enemies come in swarms that build, peak and thin out; a line of dust on the horizon means the next one is close. Mites can be shot or driven over, but leap at you if they pass close by. Spitters fire three bolts after they split open. Lobbers throw burning rocks from well back. The bar at the top left is your health: 4 seconds without damage and it refills.
 
 ## Layout
 
@@ -45,6 +47,7 @@ Both need Playwright and Chrome. Set `PLAYWRIGHT` to the module path if it is in
 ```
 node scripts/shots.mjs            # stage scenes in the real game, save to shots/
 node scripts/shots.mjs boss foes  # just some of them
+node scripts/shots.mjs swarm arrive horde bolts cost  # swarms, the three swarm enemies, health, script time
 node scripts/smoke.mjs            # play the built game: taps, pause, own music, offline
 node scripts/smoke.mjs --online   # also open a real room on two phones
 ```

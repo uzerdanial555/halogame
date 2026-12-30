@@ -22,7 +22,7 @@ export interface LocalInput {
 }
 
 export type ObstacleKind = 'low' | 'tall' | 'crate' | 'chasm';
-export type EnemyKind = 'scuttler' | 'roller' | 'hauler' | 'kite' | 'moth';
+export type EnemyKind = 'scuttler' | 'roller' | 'hauler' | 'kite' | 'moth' | 'mite' | 'spitter' | 'lobber';
 export type PickupKind = 'core' | 'magnet' | 'overdrive' | 'doubleJump' | 'shield' | 'repair';
 
 export interface ObstacleView {
@@ -52,6 +52,8 @@ export interface PickupView { id: number; kind: PickupKind; x: number; y: number
 export interface StrikeView { id: number; x: number; width: number; progress: number; fromX: number; fromY: number; fromZ: number; }
 /** Enemy rocket: flies to a fixed targetX on the road, never homes. The gunner can shoot it down. */
 export interface RocketView { id: number; x: number; y: number; z: number; targetX: number; radius: number; progress: number; sinceHit: number; }
+/** Small enemy shot. It can be sidestepped, jumped or blocked; it chips health, never ends a full-health run alone. */
+export interface BoltView { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; }
 export interface HarpoonView { id: number; x: number; y: number; z: number; }
 
 export interface GameView {
@@ -65,14 +67,19 @@ export interface GameView {
   lift: number;
   skiff: { x: number; y: number; vy: number; vx: number; shield: number; shieldCooldown: number; mercy: number; };
   gun: { yaw: number; pitch: number; firing: boolean; /** 0..1 barrel glow, for looks only: the gun never overheats. */ heat: number; lockedTarget: number | null; };
+  /** Health, 0..maxHull (100). */
   hull: number; maxHull: number;
+  /** Seconds since the last damage, and whether health is refilling now. */
+  sinceHurt: number; healing: boolean;
+  /** 0 = lull, 1 = the peak of a swarm; rises and falls in waves. wave counts swarms from 1. */
+  swarm: number; wave: number;
   cores: number; harpoons: number;
   power: { magnet: number; overdrive: number; doubleJump: number };
   score: number; combo: number; comboTimer: number;
   over: boolean;
   /** Pooled arrays: read during the frame, never keep references. */
   obstacles: ObstacleView[]; enemies: EnemyView[]; pickups: PickupView[];
-  strikes: StrikeView[]; rockets: RocketView[]; harpoonsInFlight: HarpoonView[];
+  strikes: StrikeView[]; rockets: RocketView[]; bolts: BoltView[]; harpoonsInFlight: HarpoonView[];
 }
 
 export type GameEvent =
@@ -81,7 +88,7 @@ export type GameEvent =
   | { type: 'shot'; tx: number; ty: number; tz: number; hit: boolean }
   | { type: 'harpoonFire' } | { type: 'explosion'; x: number; y: number; z: number; big: boolean }
   | { type: 'kill'; kind: EnemyKind; x: number; y: number; z: number; points: number }
-  | { type: 'hullHit'; hull: number } | { type: 'pickup'; kind: PickupKind } | { type: 'harpoonReady' }
+  | { type: 'hullHit'; hull: number; amount: number; fromX: number } | { type: 'boltFire'; x: number; y: number; z: number } | { type: 'healStart' } | { type: 'healFull' } | { type: 'waveStart'; wave: number } | { type: 'waveClear'; wave: number } | { type: 'pickup'; kind: PickupKind } | { type: 'harpoonReady' }
   | { type: 'rocketLaunch'; x: number } | { type: 'rocketDown'; x: number; y: number; z: number } | { type: 'rocketImpact'; x: number } | { type: 'nearMiss' } | { type: 'hookOn' } | { type: 'heliDown' } | { type: 'crashLand' } | { type: 'quakeWarn'; lanes: number } | { type: 'chasmClear' } | { type: 'lavaHit' } | { type: 'strikeWarn'; x: number } | { type: 'strikeImpact'; x: number }
   | { type: 'bossSpawn' } | { type: 'worldChange'; world: WorldId } | { type: 'gameOver' };
 

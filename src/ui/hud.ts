@@ -11,8 +11,9 @@ export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.
 export const HUD_HTML = `
 <div id="pad"></div>
 <div id="hud">
-  <div id="hurt"></div>
-  <div id="hull" role="img" aria-label="Hull"><i></i><i></i><i></i></div>
+  <div id="hurt"></div><div id="low"></div>
+  <div id="from"><i></i><i></i><i></i></div>
+  <div id="hull" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"><i class="lost"></i><i class="full"></i></div>
   <div id="cores" role="img" aria-label="Cores"><i></i><i></i><i></i><i></i><i></i></div>
   <div id="powers"><div class="power" data-p="magnet">Magnet</div><div class="power gold" data-p="overdrive">Overdrive</div><div class="power" data-p="doubleJump">Double jump</div></div>
   <div id="score">0</div><div id="combo"></div><div id="dist"></div>
@@ -37,18 +38,19 @@ const LESSONS: readonly Lesson[] = [
 ];
 /** Shown once each, the first time one comes near. */
 const TIPS: Partial<Record<EnemyKind | ObstacleKind, string>> = {
+  mite: '<b>Mites</b>: shoot them, or drive straight over them', spitter: '<b>Spitter</b>: it fires when it splits open', lobber: '<b>Lobber</b>: throws burning rocks. Clear the ring',
   scuttler: '<b>Skitter</b>: low enough to jump', roller: '<b>Grinder</b>: too tall to jump, and shields won\'t stop it. Steer round',
   hauler: '<b>Bulwark</b>: half the road wide. Find the gap', tall: 'Hazard stripes: go round', low: 'Pale top line: jump it', crate: 'Stencilled crates: dodge, or shield through',
 };
 
 export class Hud {
   private last: Record<string, string | number | boolean> = {}; private pt = { x: 0, y: 0 }; private pops: { e: HTMLElement; t: number; x: number; y: number }[] = []; private popN = 0;
-  private lessons: Lesson[] = []; private lesson: Lesson | null = null; private lessonT = 0; private tipT = 0; private used = new Set<string>(); private hurtT = 0; private n: Record<string, HTMLElement> = {}; private spears: HTMLElement[]; private lamps: HTMLElement[]; private powers: HTMLElement[]; private hull: HTMLElement[]; private cores: HTMLElement[]; private seat: Seat = 'both';
+  private lessons: Lesson[] = []; private lesson: Lesson | null = null; private lessonT = 0; private tipT = 0; private used = new Set<string>(); private hurtT = 0; private n: Record<string, HTMLElement> = {}; private spears: HTMLElement[]; private lamps: HTMLElement[]; private powers: HTMLElement[]; private bar: HTMLElement; private lost: HTMLElement; private arcs: { e: HTMLElement; t: number; a: number }[]; private cores: HTMLElement[]; private seat: Seat = 'both';
 
   constructor(private stage: Stage, private input: Input) {
-    for (const k of ['hud', 'hull', 'score', 'combo', 'dist', 'boss', 'reticle', 'stickL', 'stickR', 'shield', 'harpoon', 'banner', 'tip', 'count', 'net', 'hint', 'hurt']) this.n[k] = el(k);
+    for (const k of ['hud', 'hull', 'score', 'combo', 'dist', 'boss', 'reticle', 'stickL', 'stickR', 'shield', 'harpoon', 'banner', 'tip', 'count', 'net', 'hint', 'hurt', 'low']) this.n[k] = el(k);
     const all = <T extends Element>(q: string) => [...document.querySelectorAll<T>(q)];
-    this.spears = all('#spears u'); this.lamps = all('#boss s'); this.powers = all('.power'); this.hull = all('#hull i'); this.cores = all('#cores i');
+    this.spears = all('#spears u'); this.lamps = all('#boss s'); this.powers = all('.power'); this.bar = all<HTMLElement>('#hull .full')[0]!; this.lost = all<HTMLElement>('#hull .lost')[0]!; this.arcs = all<HTMLElement>('#from i').map((e) => ({ e, t: 0, a: 0 })); this.cores = all('#cores i');
     for (let i = 0; i < 8; i++) { const e = document.createElement('div'); e.className = 'pts'; this.n.hud!.append(e); this.pops.push({ e, t: 9, x: 0, y: 0 }); }
     input.onUse = (w) => { this.used.add(w); };
   }
@@ -58,7 +60,7 @@ export class Hud {
   private put = this.set.bind(this);
 
   begin(seat: Seat) {
-    this.seat = seat; const h = this.n.hud!; h.className = `seat-${seat}`; this.last = {}; this.used.clear(); this.lesson = null; this.n.hint!.hidden = true; this.tip(''); this.n.banner!.classList.remove('show'); for (const p of this.pops) { p.t = 9; p.e.style.opacity = '0'; }
+    this.seat = seat; const h = this.n.hud!; h.className = `seat-${seat}`; this.last = {}; this.shown = this.trail = 1; this.held = 0; this.next = ''; this.bannerT = 0; this.hurtT = this.pulse = 0; this.n.hurt!.style.opacity = '0'; for (const a of this.arcs) { a.t = 0; a.e.style.opacity = '0'; } this.used.clear(); this.lesson = null; this.n.hint!.hidden = true; this.tip(''); this.n.banner!.classList.remove('show'); for (const p of this.pops) { p.t = 9; p.e.style.opacity = '0'; }
     const mine = (l: Lesson) => seat === 'both' || (seat === 'driver') === (l.id === 'steer' || l.id === 'jump' || l.id === 'shield');
     this.lessons = LESSONS.filter((l) => mine(l) && !saved.seen.includes(`do-${l.id}`));
   }
@@ -72,17 +74,35 @@ export class Hud {
       else if (e.type === 'chasmClear') { this.calmTip(); this.pop('Cleared!', innerWidth * 0.5, innerHeight * 0.42); }
       else if (e.type === 'hookOn') { this.banner(WORLD.sky, this.seat === 'gunner' ? 'Keep them off the ropes' : this.input.device === 'keys' ? 'A and D swing, W hoists' : 'Swing left and right. Flick up to hoist'); this.flew = true; }
       else if (e.type === 'heliDown') this.banner('We\'re hit', 'Hold on');
-      else if (e.type === 'kill') { this.stage.toScreen(e.x, e.y + 1.5, e.z, this.pt); this.pop(`+${e.points}`, this.pt.x, this.pt.y); }
+      else if (e.type === 'waveStart') this.soon(`Swarm ${e.wave}`); else if (e.type === 'waveClear') this.soon('Clear');
+      else if (e.type === 'kill') { if (e.kind === 'mite') continue; // too many to count one by one
+        this.stage.toScreen(e.x, e.y + 1.5, e.z, this.pt); this.pop(`+${e.points}`, this.pt.x, this.pt.y); }
       else if (e.type === 'nearMiss') this.pop('Close!', innerWidth * 0.5 + (v.skiff.x > 0 ? -90 : 90), innerHeight * 0.56);
-      else if (e.type === 'hullHit') this.hurtT = 1;
+      else if (e.type === 'hullHit') { const big = e.amount >= 20; if (big) this.hurtT = 1; else if (firstTime('heal')) { this.tip('Dodge fire for 4 seconds and your health refills'); this.tipT = 3.6; } this.flash(big); }
       else if (e.type === 'bossSpawn') this.banner('The Anvil', 'Shoot out its three emitters');
       else if (e.type === 'worldChange') { if ((v.worldBlend > 0 ? v.nextWorld : v.world) !== 'sky' || !this.flew) this.banner(WORLD[v.worldBlend > 0 ? v.nextWorld : v.world]); this.flew = false; }
       else if (e.type === 'harpoonReady') this.pop('Rocket loaded', innerWidth * 0.5, innerHeight * 0.3);
-      else if (e.type === 'pickup' && e.kind !== 'core') this.pop({ magnet: 'Core magnet', overdrive: 'Overdrive', doubleJump: 'Double jump', shield: 'Shield', repair: 'Hull patched' }[e.kind], innerWidth * 0.5, innerHeight * 0.44);
+      else if (e.type === 'pickup' && e.kind !== 'core') this.pop({ magnet: 'Core magnet', overdrive: 'Overdrive', doubleJump: 'Double jump', shield: 'Shield', repair: 'Patched up' }[e.kind], innerWidth * 0.5, innerHeight * 0.44);
     }
   }
   private pop(text: string, x: number, y: number) { const p = this.pops[this.popN++ % this.pops.length]!; p.e.textContent = text; p.t = 0; p.x = Math.min(innerWidth - 120, Math.max(60, x)); p.y = Math.max(70, y); }
-  banner(text: string, sub = '') { const b = this.n.banner!; b.textContent = text; if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); } b.classList.remove('show'); void b.offsetWidth; b.classList.add('show'); this.bannerT = 2.6; }
+  banner(text: string, sub = '') { const b = this.n.banner!; b.textContent = text; if (sub) { const s = document.createElement('small'); s.textContent = sub; b.append(s); } b.classList.remove('show', 'small'); void b.offsetWidth; b.classList.add('show'); this.bannerT = 2.6; }
+  /** Swarm calls wait their turn behind a place name, and give way to a tip. */
+  private soon(text: string) { this.next = text; }
+  private next = ''; private shown = 1; private trail = 1; private held = 0; private pulse = 0; private arcN = 0; private mid = { x: 0, y: 0 };
+  /** A crescent beside the truck on the side the shot came from. */
+  private flash(big: boolean) { const a = this.arcs[this.arcN++ % this.arcs.length]!; a.a = this.stage.from; a.t = 1; a.e.classList.toggle('big', big); }
+  /** Health: the bar itself moves at once, the pale chunk behind it shows what that cost, and then lets go. */
+  private health(v: GameView, dt: number) {
+    const k = Math.max(0, Math.min(1, v.hull / v.maxHull)), set = this.put; if (k < this.shown - 0.002) this.held = 0.45; this.shown += k < this.shown ? k - this.shown : (k - this.shown) * Math.min(1, dt * 14); if (Math.abs(k - this.shown) < 0.003) this.shown = k;
+    if (this.trail < this.shown) this.trail = this.shown; else if ((this.held -= dt) <= 0) this.trail = Math.max(this.shown, this.trail - dt * 0.75);
+    const at = (x: number) => `translateX(${((x - 1) * 100).toFixed(1)}%)`; set('bar', Math.round(this.shown * 500), () => { this.bar.style.transform = at(this.shown); }); set('lost', Math.round(this.trail * 500), () => { this.lost.style.transform = at(this.trail); });
+    const h = Math.ceil(v.hull); set('hp', h, () => this.n.hull!.setAttribute('aria-valuenow', String(h))); set('tone', k < 0.25 ? 'red' : k < 0.5 ? 'amber' : '', () => { this.n.hull!.dataset.tone = String(this.last.tone); }); set('heal', v.healing, () => this.n.hull!.classList.toggle('heal', v.healing));
+    // under 30: the edges close in, in time with the heartbeat
+    const deep = v.over ? 0 : Math.min(1, Math.max(0, (0.3 - k) / 0.18)); this.pulse = (this.pulse + dt * (1.15 + deep * 0.5)) % 1; const beat = this.stage.calm ? 0.35 : Math.exp(-this.pulse * 5) + 0.6 * Math.exp(-Math.abs(this.pulse - 0.24) * 9), o = deep * (this.stage.calm ? 0.45 : 0.5 + 0.34 * Math.min(1, beat));
+    set('deep', Math.round(o * 40), () => { this.n.low!.style.opacity = o.toFixed(2); });
+    this.stage.toScreen(v.skiff.x, 1.1 + v.skiff.y, 0, this.mid); for (const a of this.arcs) { if (a.t <= 0) continue; a.t = Math.max(0, a.t - dt * 1.7); a.e.style.opacity = Math.min(1, a.t * 1.8).toFixed(2); a.e.style.transform = `translate(${this.mid.x.toFixed(0)}px,${this.mid.y.toFixed(0)}px) rotate(${(a.a * 57.3).toFixed(0)}deg)`; }
+  }
   private flew = false; private bannerT = 0; private pw = [0, 0, 0];
   /** The split is behind us: stop saying jump. */
   private calmTip() { if (this.tipT > 0 && this.n.tip!.textContent!.startsWith('Ground')) { this.tip(''); this.tipT = 0; } }
@@ -92,7 +112,7 @@ export class Hud {
     const n = this.n, s = v.skiff, seat = this.seat, set = this.put;
     set('keys', this.input.device, () => n.hud!.classList.toggle('keys', this.input.device === 'keys'));
     set('done', v.over, () => n.hud!.classList.toggle('done', v.over));
-    set('hull', v.hull, () => { this.hull.forEach((e, i) => e.classList.toggle('gone', i >= v.hull)); n.hull!.classList.toggle('last', v.hull === 1); });
+    this.health(v, dt);
     set('cores', v.cores, () => this.cores.forEach((e, i) => e.classList.toggle('on', i < v.cores)));
     set('score', v.score, () => { n.score!.textContent = v.score.toLocaleString('en'); });
     set('combo', v.combo, () => { n.combo!.firstChild?.remove(); n.combo!.prepend(`x${v.combo}`); n.combo!.hidden = v.combo < 2; if (v.combo > 1) n.combo!.animate?.([{ scale: '1.7' }, { scale: '1' }], { duration: 220, easing: 'ease-out' }); });
@@ -103,7 +123,7 @@ export class Hud {
     for (let i = 0; i < 3; i++) { const on = pw[i]! > 0; set(`p${i}`, on, () => { this.powers[i]!.hidden = !on; }); if (on) this.powers[i]!.style.setProperty('--used', (1 - pw[i]!).toFixed(2)); }
     // boss
     const boss = v.bossActive ? v.enemies.find((e) => e.kind === 'moth') : undefined, hp = boss ? boss.hp / boss.maxHp : 0;
-    set('boss', !!boss, () => { n.boss!.hidden = !boss; }); if (boss) set('hp', Math.round(hp * 90), () => this.lamps.forEach((e, i) => e.style.setProperty('--f', String(Math.min(1, Math.max(0, hp * 3 - i))))));
+    set('boss', !!boss, () => { n.boss!.hidden = !boss; }); if (boss) set('bosshp', Math.round(hp * 90), () => this.lamps.forEach((e, i) => e.style.setProperty('--f', String(Math.min(1, Math.max(0, hp * 3 - i))))));
     // buttons fill from the left as they come back
     const shieldK = s.shield > 0 ? Math.min(1, s.shield / 2.5) : 1 - Math.min(1, s.shieldCooldown / 8);
     set('sh', Math.round(shieldK * 100), () => { n.shield!.style.setProperty('--k', shieldK.toFixed(2)); });
@@ -112,7 +132,7 @@ export class Hud {
     set('hpc', v.cores + v.harpoons * 10, () => { n.harpoon!.style.setProperty('--k', String(v.harpoons >= 3 ? 1 : v.cores / 5)); });
     // reticle follows the thumb at once, not the last sim step
     const own = seat !== 'driver', o = this.input.out; this.stage.reticle(v, own ? o.aimYaw : v.gun.yaw, own ? o.aimPitch : v.gun.pitch, this.pt);
-    if (own && v.gun.lockedTarget !== null) { const e = v.enemies.find((q) => q.id === v.gun.lockedTarget); if (e && e.kind !== 'moth') { const x = this.pt.x, y = this.pt.y; this.stage.toScreen(e.x, e.y, e.z, this.pt); this.pt.x = x + (this.pt.x - x) * 0.7; this.pt.y = y + (this.pt.y - y) * 0.7; } }
+    if (own && v.gun.lockedTarget !== null) { const e = v.enemies.find((q) => q.id === v.gun.lockedTarget); if (e && e.kind !== 'moth') { const x = this.pt.x, y = this.pt.y; this.stage.toScreen(e.x, e.y + this.stage.offset(e.id), e.z, this.pt); this.pt.x = x + (this.pt.x - x) * 0.7; this.pt.y = y + (this.pt.y - y) * 0.7; } }
     n.reticle!.style.transform = `translate(${this.pt.x.toFixed(1)}px,${(this.pt.y - (own ? this.stage.recoil * this.stage.feel.gun : 0)).toFixed(1)}px)`;
     set('ret', (v.gun.lockedTarget !== null ? 'lock' : '') + (v.gun.firing ? ' warm' : ''), () => { n.reticle!.className = String(this.last.ret); });
     this.stick(n.stickL!, this.input.drive, seat !== 'gunner'); this.stick(n.stickR!, this.input.aim, seat !== 'driver');
@@ -123,6 +143,7 @@ export class Hud {
     const cd = st.phase === 'countdown' && !st.intro ? Math.ceil(st.countdown) : 0; set('count', cd, () => { const c = n.count!; c.hidden = cd < 1; c.textContent = String(cd); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); });
     const p = st.partner, msg = st.phase === 'reconnecting' ? 'Lost your partner. Trying to reconnect' : p?.aiCovering && st.phase !== 'over' ? (p.role === 'driver' ? 'Partner gone. Autopilot is driving' : 'Partner gone. Autopilot has the gun') : '';
     set('net', msg, () => { n.net!.hidden = !msg; n.net!.textContent = msg; });
+    if (this.next && this.bannerT <= 0.2 && this.tipT <= 0 && !v.over) { this.banner(this.next); this.n.banner!.classList.toggle('small', true); this.next = ''; }
     if (running) this.teach(v, dt); set('alarm', this.stage.alarm > 0.05, () => n.hud!.classList.toggle('alarm', this.stage.alarm > 0.05));
   }
 
@@ -150,7 +171,7 @@ export class Hud {
     if (this.bannerT > 0) return;
     const drives = this.seat !== 'gunner';
     for (const e of v.enemies) if (e.kind === 'kite' && e.tell > 0 && !saved.seen.includes('kite') && firstTime('kite')) { this.tip(`<b>${isHound(e.id) ? 'Rotor Hound' : 'Shard Skiff'}</b>: steer out of the strip its laser marks`); this.tipT = 3.4; return; }
-    if (!v.lift) for (const e of v.enemies) if (e.z < 75 && e.z > 14 && TIPS[e.kind] && !saved.seen.includes(e.kind) && firstTime(e.kind)) { this.tip(TIPS[e.kind]!); this.tipT = 3.6; return; }
+    for (const e of v.enemies) if ((!v.lift || e.kind === 'spitter' || e.kind === 'lobber') && e.z < 75 && e.z > 14 && TIPS[e.kind] && !saved.seen.includes(e.kind) && firstTime(e.kind)) { this.tip(TIPS[e.kind]!); this.tipT = 3.6; return; }
     if (drives && !v.lift) for (const o of v.obstacles) if (o.kind !== 'chasm' && o.z < 50 && o.z > 14 && !saved.seen.includes(o.kind) && firstTime(o.kind)) { this.tip(TIPS[o.kind]!); this.tipT = 2.4; return; }
   }
 }

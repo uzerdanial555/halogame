@@ -16,3 +16,12 @@ ORIGINALITY (hard): everything is Saltrunner's own. No truck, gun, soldier, alie
 - iPHONE FIRST: Impact shake Off/Light/Full (camera only, aim stays stable), punchy low sounds audible on phone speakers, audio unlock and resume, safe areas, no zoom or selection, Low Power Mode not treated as slow, WebGL context recovery, memory freed after intro and sky. Android: navigator.vibrate by role, gentler in solo.
 - MUSIC: original epic score, generated in code, per-world and boss versions; "Play my own music" stays on the device.
 - LIMITS: 180k triangles, 80 draw calls, effects cut before resolution, prefers-reduced-motion respected.
+
+## Revision 4: swarms, ground shooters, health
+- MITES: fist-to-knee-high shards of salt crystal and basalt tumbling round one bright spark; run in a rippling carpet, hop, scatter, burst into salt dust. Under 60 triangles each, one instanced draw.
+- SPITTERS: man-high, thin three-legged stone tripod with a tall split slab that opens like a tuning fork to charge a bolt between its tines. Not humanoid, no arms, faces, armour or handheld weapon. Under 300 triangles.
+- LOBBERS: squat ring of slabs with a hollow bowl that hurls a glowing rock. Heavy, slow. Under 400 triangles. Its rocket is drawn as that burning rock, same landing ring.
+- BOLTS: short magenta-white slivers with a trail; near ones whistle past. Hits spark on the exact side of the truck they came from.
+- SWARM FEEL: a rising rumble and dust line on the horizon before a peak, "Swarm n" banner, music layers follow view.swarm, a short release and "Clear" when it thins. Enemies pour over dunes, wrecks and walls; no popping in.
+- HEALTH BAR replaces the three pips: one long slanted bar top left, bone-white, turning amber under 50 and red under 25, with a pale trailing chunk showing what was just lost. Healing fills smoothly with a teal sheen and a rising tone. Low health: soft dark-red edge vignette and heartbeat, milder with reduced motion; a direction flash shows where shots come from.
+- Keep 180k triangles with 40 enemies on screen by using far, simpler models, and trimming scenery first.

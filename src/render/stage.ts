@@ -3,11 +3,12 @@ import type { GameEvent, GameView, WorldId } from '../contract';
 import { applyPalette, makeNoise, U } from './material';
 import { Ground, makeSky } from './backdrop';
 import { MAGENTA, paletteFor, TEAL, GOLD } from './palettes';
-import { Scenery, smooth } from './scenery';
+import { dune, gateAhead, Scenery, smooth } from './scenery';
 import { harpoon } from './gunModels';
 import { Spring, Vehicle } from './vehicle';
 import { Fx, S } from './fx';
 import { Foes } from './foes';
+import { inHorde } from './horde';
 import { Airlift } from './airlift';
 import { Chasms } from './chasm';
 import { DROP_SPEED, Intro } from './intro';
@@ -72,7 +73,7 @@ export class Stage {
   }
 
   /** Back to a clean road: new run, or returning to the title. */
-  reset() { this.lift.reset(); this.endIntro(); this.dropped = false; this.quake = 0; this.skid = 0; this.fx.clear(); this.truck.reset(); this.foes.reset(); this.slip = this.slipV = 0; this.wasOver = false; this.trauma = 0; this.slowFor = 0; this.slow = 1; this.lastDist = 0; }
+  reset() { this.lift.reset(); this.endIntro(); this.dropped = false; this.quake = 0; this.skid = 0; this.fx.clear(); this.truck.reset(); this.foes.reset(); this.slip = this.slipV = 0; this.wasOver = false; this.trauma = 0; this.loom = this.wasSwarm = 0; this.rising = false; this.slowFor = 0; this.slow = 1; this.lastDist = 0; }
   /** 0..1, how far gone the helicopter is */
   get alarm() { return this.lift.alarm; }
   private endIntro() { this.intro?.dispose(); this.intro = null; }
@@ -87,7 +88,7 @@ export class Stage {
       case 'shieldOn': this.punch = Math.max(this.punch, 0.3); break;
       case 'smash': this.foes.smash(e.x, e.y, e.z, fx, d); sk.onShieldHit(e.x, e.y, -2.6, fx); this.shake(0.4); this.freeze(0.09, 0.15); break;
       case 'shot': {
-        this.kick.v += 26; sk.onShot(fx); const m = sk.muzzle; fx.tracer(m.x, m.y, m.z, e.tx, e.ty, -e.tz);
+        this.kick.v += 26; sk.onShot(fx); const m = sk.muzzle; if (e.hit) e.ty += this.foes.horde.offsetAt(e.tx, e.tz); fx.tracer(m.x, m.y, m.z, e.tx, e.ty, -e.tz);
         if (e.hit) { fx.sparks(3, e.tx + rnd(-0.4, 0.4), e.ty + rnd(-0.4, 0.4), -e.tz + 0.8, 0xffe08a, 8, 0.3); fx.emit(S.star, e.tx, e.ty, -e.tz + 1, 0, 0, 0, 0.08, 1.5, 0.8, 0xfff0c0, 1, 1, 0); }
         break;
       }
@@ -98,9 +99,17 @@ export class Stage {
       case 'explosion': fx.blast(e.x, e.y, -e.z, e.big, d); this.shake(e.big ? 0.5 : 0.16); if (e.big) this.punch = Math.max(this.punch, 0.8); break;
       case 'kill':
         this.foes.kill(e.kind, e.x, e.y, e.z, fx, d, v.lift > 0.5);
-        if (e.kind === 'hauler') this.freeze(0.35, 0.25); else if (e.kind === 'moth') { this.freeze(1.1, 0.3); sk.onBossDown(); this.shake(0.8); } else this.freeze(0.05, 0.2);
+        if (e.kind === 'hauler') this.freeze(0.35, 0.25); else if (e.kind === 'moth') { this.freeze(1.1, 0.3); sk.onBossDown(); this.shake(0.8); } else if (!inHorde(e.kind)) this.freeze(0.05, 0.2); // a swarm dies too often to pause for each
         break;
-      case 'hullHit': this.bump.v += 8; sk.onHit(fx, d); this.shake(0.85); this.freeze(0.16, 0.12); fx.emit(S.star, v.skiff.x, 1.1, -2.4, 0, 0, 0, 0.12, 1.6, 2.4, 0xffd9a0, 0.9, 1, 0); break;
+      case 'hullHit': {
+        const h = this.foes.horde.entry(v, e.fromX), small = e.amount < 20; this.from = Math.atan2(-h.dx, h.dz); this.felt++;
+        if (small) { // a chip: sparks off the side it came from, and the body rocks away
+          const x = v.skiff.x + h.x, y = h.y + v.skiff.y; sk.onChip(h.dx); this.shake(0.13); this.bump.v += 1.5; fx.emit(S.star, x, y, h.z, 0, 0, 0, 0.09, 0.7, 1.3, 0xffe0f0, 1, 1, 0);
+          for (let i = 0; i < 9 * (0.4 + 0.6 * fx.density); i++) fx.emit(S.streak, x, y, h.z, -h.dx * rnd(2, 9) + rnd(-4, 4), rnd(1, 7), -h.dz * rnd(1, 6) + rnd(-3, 3), rnd(0.18, 0.42), 0.075, 0.03, i % 3 ? 0xffc36a : 0xff8acb, 1, 1, 0.3, 16, 1.2, 5); fx.dust(1, x, y, h.z, d, 0.6, 1); break;
+        }
+        this.bump.v += 8; sk.onHit(fx, d); this.shake(0.85); this.freeze(0.16, 0.12); fx.emit(S.star, v.skiff.x, 1.1, -2.4, 0, 0, 0, 0.12, 1.6, 2.4, 0xffd9a0, 0.9, 1, 0); break;
+      }
+      case 'healFull': fx.emit(S.flatRing, v.skiff.x, 0.12 + v.skiff.y, 0, 0, 0, 0, 0.5, 1, 4, TEAL, 0.5, 1, 0); fx.sparks(9, v.skiff.x, 1.5 + v.skiff.y, 0, TEAL, 6, 0); break;
       case 'pickup': { const c = e.kind === 'core' || e.kind === 'overdrive' || e.kind === 'repair' ? GOLD : TEAL; fx.emit(S.flatGlow, v.skiff.x, 0.1 + v.skiff.y, 0, 0, 0, 0, 0.35, 1.6, 3, c, 0.7, 1, 0); fx.sparks(12, v.skiff.x, 1.6 + v.skiff.y, -1, c, 7, 0); break; }
       case 'nearMiss': for (let s = -1; s <= 1; s += 2) fx.emit(S.streak, v.skiff.x + s * 2, 1.4, -2, s * 1.5, 0.4, 24, 0.3, 0.09, 0.03, 0xffffff, 0.9, 1, 0, 0, 0, 14); if (v.lift < 0.5) fx.dust(4, v.skiff.x, 0.3, 2.2, d, 1.5, 3); break;
       case 'strikeImpact': { const x = e.x, block = v.skiff.shield > 0 && Math.abs(v.skiff.x - x) < 3.05; this.foes.fire(x, block); if (block) sk.onShieldHit(x, 1.6 + v.skiff.y, -2.1, fx, true); fx.emit(S.flatRing, x, 0.15, 0, 0, 0, 0, 0.5, 0.6, 6, MAGENTA, 1, 1, 1); fx.emit(S.star, x, 0.8, 0, 0, 0, 0, 0.16, 4, 6, 0xffd0ee, 1, 1, 0.5); fx.sparks(12, x, 0.5, 0, 0xff7ac8, 12); fx.dust(6, x, 0.4, 0, d, 2, 5, 0.6); this.shake(0.35); break; }
@@ -154,7 +163,8 @@ export class Stage {
     const fx = this.fx; fx.begin();
     this.ground.update(v, a, b, this.calm ? 0 : smooth(18, 40, speed)); if (show) this.scenery.update(v, dist, a, b, TIERS[this.tier]![1]);
     this.truck.update(v, live, this.slow, dist, speed, fx, this.dust, this.calm ? 0.5 : 1);
-    this.foes.update(v, fxDt, this.slip, scroll, fx, this.dust);
+    const g = gateAhead(v), under = v.lift > 0.5, detail = TIERS[this.tier]![1];
+    this.foes.update(v, fxDt, this.slip, scroll, fx, this.dust, (x, z) => { if (under) return 0; const past = g > -100 && z > g + 15, at = Math.abs(x) < 8.2 ? 0 : dune(x, dist + z, past ? b.dune : a.dune); return Math.max(at, at * 0.6 + this.scenery.top(past ? v.nextWorld : v.world, dist, x, z, detail)); }); if (show && !intro) this.horizon(v, live, fx);
     const w = v.worldBlend > 0.55 ? v.nextWorld : v.world; this.chasms.update(v, this.slip, fxDt, fx, this.ground, this.calm);
     if (intro) { intro.draw(drop!, v, this.truck, fxDt, fx, this.calm); if (drop! < 0.16 && !this.dropped) { this.dropped = true; this.touchdown(v, 1); } } else { this.lift.draw(v, fxDt, this.truck, fx, this.dust, scroll); if (this.shot === 'chase' && !v.over && !this.calm) this.rush = this.weather.streaks(v, speed, live, fx, U.uTime.value); }
     if (!intro || this.dropped) this.weather.plume(v, w, live, speed, fx, this.dust, this.calm); if (show) this.weather.ambient(v, dist, fx, live);
@@ -179,7 +189,22 @@ export class Stage {
     for (let i = 0; i < 11; i++) { const nx = px + rnd(-9, 9), ny = py - rnd(6, 9), l = Math.hypot(nx - px, ny - py); this.fx.emit(S.glow, (px + nx) / 2, (py + ny) / 2, z, 0, 0, 0, 0.2, 1.0, 0.7, 0xd8fbff, 1, 1, 0, 0, 0, l * 0.75, 0, Math.atan2(ny - py, nx - px)); px = nx; py = ny; }
   }
 
-  private rush = 0;
+  private rush = 0; private loom = 0; private wasSwarm = 0; private rising = false;
+  /** Which way the last hit came from, 0 = dead ahead, + = right; `felt` counts hits so the HUD notices each one. */
+  from = 0; felt = 0;
+  /** 0..1 while a swarm is on its way: dust on the horizon, a tremor, a rumble. */
+  get dread() { return this.loom; }
+  /** Drawn height of an enemy above where the sim has it, for the crosshair. */
+  offset(id: number) { return this.foes.horde.offset(id); }
+
+  /** The next swarm shows first as a line of dust along the horizon, thin where the road runs through it. */
+  private horizon(v: GameView, dt: number, fx: Fx) {
+    if (dt > 0 && v.swarm !== this.wasSwarm) { this.rising = v.swarm > this.wasSwarm; this.wasSwarm = v.swarm; }
+    const to = v.over || v.worldBlend > 0 ? 0 : this.rising && v.swarm > 0 && v.swarm < 1 ? 0.55 + 0.45 * Math.sin(v.swarm * Math.PI) : v.swarm * 0.3; this.loom += (to - this.loom) * Math.min(1, dt * 1.5); const k = this.loom; if (k < 0.03) return;
+    if (!this.calm && this.rising && dt > 0) this.trauma = Math.max(this.trauma, 0.17 * k);
+    // a shade darker than the haze behind it, or it would vanish into the sky
+    const t = U.uTime.value, sky = v.lift > 0.5, d = this.dust, tone = Math.round((d >> 16 & 255) * 0.66) << 16 | Math.round((d >> 8 & 255) * 0.6) << 8 | Math.round((d & 255) * 0.56); for (let i = 0; i < 18; i++) { const x = (i - 8.5) * 8.4, road = smooth(5, 26, Math.abs(x)), h = (0.35 + 0.65 * road) * (0.8 + 0.3 * Math.sin(i * 2.1 + t * 0.6)); fx.now(sky ? S.puff : S.dust, x + Math.sin(t * 0.5 + i) * 2, (sky ? -3 : 1.6) + h * (2 + k * 3), -104 - (i % 3) * 7, 4 + h * (3 + 5 * k), tone, k * (0.12 + 0.85 * road), 0, t * 0.25 + i); }
+  }
 
   private frame(v: GameView, dt: number, speed: number, drop: number | null, height: number) {
     const c = this.camera, x = v.skiff.x, y = v.skiff.y; this.camFrom = Math.min(1, this.camFrom + dt / 1.6);

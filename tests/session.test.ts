@@ -8,6 +8,7 @@ const phases = (...p: Peer[]): string[] => p.map((x) => x.s.status.phase);
 /** Stop both players acting and let messages in flight arrive. */
 function settle(hub: LoopbackHub, a: Peer, b: Peer): void {
   a.bot = b.bot = false;
+  a.s.sim.ghost = true; // no fresh hits while the last news is in flight (the host drives)
   run(hub, [a, b], 2);
 }
 
@@ -72,7 +73,7 @@ describe('two sessions over 200 ms delay and 2% loss', () => {
     run(hub, [host, guest], 4);
     expect(phases(host, guest)).toEqual(['playing', 'playing']);
     expect([host.s.status.myRole, guest.s.status.myRole]).toEqual(['gunner', 'driver']);
-    expect([host.s.view.hull, guest.s.view.hull]).toEqual([3, 3]);
+    expect([host.s.view.hull, guest.s.view.hull]).toEqual([100, 100]);
     expect(host.s.sim.seed).toBe(guest.s.sim.seed);
   }, 60_000);
 
